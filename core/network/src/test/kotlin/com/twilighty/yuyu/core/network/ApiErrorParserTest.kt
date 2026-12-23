@@ -39,6 +39,48 @@ class ApiErrorParserTest {
     }
 
     @Test
+    fun mapsContract15Codes() {
+        val pass = ApiErrorParser.parse(409, envelope("PASS_REQUIRED", "Register on the group page: https://yuyu.example/o/g/x"))
+        assertEquals(AppError.PassRequired("Register on the group page: https://yuyu.example/o/g/x"), pass)
+        assertEquals(AppError.Conflict("Not registered."), ApiErrorParser.parse(409, envelope("NOT_REGISTERED", "Not registered.")))
+        listOf("TEAM_MEMBER", "TEAM_INCOMPLETE", "CAPACITY_FULL", "JUDGING_CLOSED", "INCOMPLETE_SCORES").forEach {
+            assertEquals(it, AppError.Conflict("m"), ApiErrorParser.parse(409, envelope(it, "m")))
+        }
+        assertEquals(AppError.NotFound("m"), ApiErrorParser.parse(404, envelope("NOT_VISIBLE", "m")))
+        // Without a message every code still has a UI-safe default.
+        assertTrue(ApiErrorParser.parse(409, """{"ok":false,"error":{"code":"NOT_REGISTERED"}}""").message.isNotBlank())
+    }
+
+    @Test
+    fun unknownCodesFallBackToTheStatusAndKeepTheMessage() {
+        assertEquals(AppError.Conflict("Something new."), ApiErrorParser.parse(409, envelope("SOMETHING_NEW", "Something new.")))
+        assertEquals(AppError.InvalidRequest("Bad.", emptyMap()), ApiErrorParser.parse(400, envelope("BRAND_NEW", "Bad.")))
+        assertEquals(AppError.RateLimited("Later.", 30), ApiErrorParser.parse(429, envelope("NEW_LIMIT", "Later."), retryAfter = "30"))
+        // An unknown code on a 401 is not a lost session.
+        assertEquals(AppError.Unknown("Hmm."), ApiErrorParser.parse(401, envelope("NEW_AUTH_THING", "Hmm.")))
+        // Unknown statuses and shapes never throw.
+        assertTrue(ApiErrorParser.parse(409, """{"ok":false,"error":{"code":42,"message":["x"]}}""") is AppError.Conflict)
+        assertTrue(ApiErrorParser.parse(400, """{"ok":false,"error":{"code":"INVALID_REQUEST","fieldErrors":{"a":"not a list"}}}""") is AppError.InvalidRequest)
+    }
+
+    @Test
+    fun webEndpointBodyLimitsAndMediaType() {
+        assertEquals(AppError.InvalidRequest("Feedback request is too large."), ApiErrorParser.parse(413, """{"ok":false,"error":"Feedback request is too large."}"""))
+        assertTrue(ApiErrorParser.parse(413, "").message.contains("too much"))
+        assertTrue(ApiErrorParser.parse(415, """{"ok":false,"error":"Unsupported content type."}""") is AppError.Unknown)
+        assertEquals(AppError.Forbidden("Cross-site request refused."), ApiErrorParser.parse(403, """{"ok":false,"error":"Cross-site request refused."}"""))
+    }
+
+    @Test
+    fun rateLimitWaitIsAddedOnlyWhenTheMessageDoesNotSayWhen() {
+        assertEquals("Slow down. Try again in 2 minutes.", AppError.RateLimited("Slow down.", 90).messageWithWait)
+        assertEquals("Slow down. Try again in 1 hour.", AppError.RateLimited("Slow down.", 3600).messageWithWait)
+        assertEquals("Too many incorrect codes. Try again in 4 minutes.", AppError.RateLimited("Too many incorrect codes. Try again in 4 minutes.", 240).messageWithWait)
+        assertEquals("Slow down.", AppError.RateLimited("Slow down.", null).messageWithWait)
+        assertEquals(AppError.RateLimited("Slow down.", null), ApiErrorParser.parse(429, envelope("RATE_LIMITED", "Slow down."), retryAfter = "Wed, 21 Oct 2026 07:28:00 GMT"))
+    }
+
+    @Test
     fun fallsBackToStatusForEmptyOrHtmlBodies() {
         assertTrue(ApiErrorParser.parse(404, null) is AppError.NotFound)
         assertTrue(ApiErrorParser.parse(502, "<html>Bad gateway</html>") is AppError.Server)

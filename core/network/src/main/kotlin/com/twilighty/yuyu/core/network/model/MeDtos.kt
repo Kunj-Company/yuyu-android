@@ -7,6 +7,21 @@ data class MeDto(
     val user: UserDto,
     val organisations: List<OrgSummaryDto> = emptyList(),
     val collaborations: List<CollaborationDto> = emptyList(),
+    /** Hackathon events the user judges. The app has no judging screens yet; kept so the contract parses. */
+    val judging: List<JudgingEventDto> = emptyList(),
+)
+
+/** `Me.judging[]` (`JudgingEvent`). */
+@Serializable
+data class JudgingEventDto(
+    val organisation: OrgRefDto,
+    val eventId: String,
+    val eventTitle: String,
+    val startDateTime: String? = null,
+    val endDateTime: String? = null,
+    val timezone: String = "UTC",
+    /** NOT_STARTED | OPEN | CLOSED | PUBLISHED (strings, so new values never crash parsing). */
+    val judgingStatus: String? = null,
 )
 
 @Serializable
@@ -56,6 +71,8 @@ data class RegistrationDto(
     val ticketToken: String? = null,
     val event: EventSummaryDto,
     val instanceId: String? = null,
+    /** The caller's own team on a team event; absent otherwise. */
+    val team: MyTeamDto? = null,
 ) {
     override fun toString(): String = "RegistrationDto(rsvpId=$rsvpId, status=$status, event=${event.id})"
 }
@@ -67,3 +84,18 @@ data class CertificateDto(
     val issuedAt: String,
     val certificateUrl: String,
 )
+
+/** `MyTeam`: the caller's own team (names only). */
+@Serializable
+data class MyTeamDto(
+    val id: String,
+    val name: String,
+    /** LEADER | MEMBER. */
+    val role: String,
+    val size: Int = 0,
+    val maxSize: Int? = null,
+    val members: List<TeamMemberDto> = emptyList(),
+)
+
+@Serializable
+data class TeamMemberDto(val displayName: String, val isLeader: Boolean = false)
