@@ -7,7 +7,9 @@ import com.twilighty.yuyu.core.data.crypto.SecretCipher
 import com.twilighty.yuyu.core.data.crypto.decryptFromBase64
 import com.twilighty.yuyu.core.data.crypto.encryptToBase64
 import com.twilighty.yuyu.core.data.session.SessionStore
+import com.twilighty.yuyu.core.data.session.SignOutReason
 import com.twilighty.yuyu.core.data.session.StoredSession
+import com.twilighty.yuyu.core.network.model.SessionDto
 import com.twilighty.yuyu.core.network.model.UserDto
 import java.io.File
 import javax.crypto.KeyGenerator
@@ -22,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -83,7 +86,7 @@ class SessionStoreTest {
         assertEquals("yma_access", reloaded.accessToken())
         assertEquals("ymr_refresh", reloaded.refreshToken())
 
-        reloaded.onSessionInvalid()
+        reloaded.onSessionInvalid("ymr_refresh")
         assertNull(reloaded.accessToken())
         assertNull(reloaded.session.value)
         scope2.cancel()
@@ -109,8 +112,10 @@ class SessionStoreTest {
             override fun decrypt(ciphertext: ByteArray): ByteArray = throw java.security.ProviderException("Keystore unavailable")
         }
         val store = SessionStore(PreferenceDataStoreFactory.create(scope = scope) { file }, broken)
+        store.save(session)
         // A token refresh saves the new session; a failing Keystore must not throw out of it.
         store.onRefreshed(
+            "ymr_refresh",
             com.twilighty.yuyu.core.network.model.SessionDto(
                 accessToken = "yma_new",
                 accessTokenExpiresAt = "2030-01-01T00:15:00Z",
@@ -121,6 +126,93 @@ class SessionStoreTest {
         )
         assertEquals("yma_new", store.accessToken())
         assertEquals("yma_new", store.load()?.accessToken)
+        scope.cancel()
+    }
+
+    private fun dto(refresh: String, deviceToken: String?, email: String = "Ada@Example.test", expiresAt: String = "2030-03-01T00:00:00Z") = SessionDto(
+        accessToken = "yma_$refresh",
+        accessTokenExpiresAt = "2030-01-01T00:15:00Z",
+        refreshToken = "ymr_$refresh",
+        refreshTokenExpiresAt = expiresAt,
+        user = UserDto(id = "u1", name = "Ada", email = email),
+        deviceToken = deviceToken,
+    )
+
+    private fun newStore(name: String): Pair<SessionStore, CoroutineScope> {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val file = File(tmp.root, "$name.preferences_pb")
+        return SessionStore(PreferenceDataStoreFactory.create(scope = scope) { file }, cipher) to scope
+    }
+
+    @Test
+    fun deviceTokenIsKeptPerAccountEncryptedAndOutlivesSignOut() = runTest {
+        val file = File(tmp.root, "device.preferences_pb")
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val dataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
+        val store = SessionStore(dataStore, cipher)
+        store.saveSignedIn(dto("a", "ykd_first"))
+        assertEquals("ykd_first", store.deviceTokenFor(" ada@example.test "))
+        assertNull(store.deviceTokenFor("someone@example.test"))
+        // Encrypted on disk.
+        assertFalse(file.readBytes().toString(Charsets.ISO_8859_1).contains("ykd_first"))
+
+        // A refresh brings a fresh token, which replaces the old one.
+        assertTrue(store.onRefreshed("ymr_a", dto("b", "ykd_second")))
+        assertEquals("ykd_second", store.deviceTokenFor("ada@example.test"))
+        // An older server sends none: the one we have is kept.
+        assertTrue(store.onRefreshed("ymr_b", dto("c", null)))
+        assertEquals("ykd_second", store.deviceTokenFor("ada@example.test"))
+
+        // Signing out (or being signed out) keeps it; a new process still has it.
+        store.clear()
+        assertNull(store.session.value)
+        assertEquals("ykd_second", SessionStore(dataStore, cipher).deviceTokenFor("ada@example.test"))
+
+        // Removing the account forgets it.
+        store.forgetDeviceToken("ADA@example.test")
+        assertNull(store.deviceTokenFor("ada@example.test"))
+        store.saveSignedIn(dto("d", "ykd_third"))
+        store.forgetAllDeviceTokens()
+        assertNull(store.deviceTokenFor("ada@example.test"))
+        scope.cancel()
+    }
+
+    @Test
+    fun refreshIsKeptOnlyForTheSessionThatWasRefreshed() = runTest {
+        val (store, scope) = newStore("stale-refresh")
+        // Signed out while the refresh was in flight: nothing comes back to life.
+        assertFalse(store.onRefreshed("ymr_a", dto("b", "ykd_x")))
+        assertNull(store.session.value)
+        // Signed in again meanwhile: the old refresh's result does not replace the new session.
+        store.saveSignedIn(dto("new", null))
+        assertFalse(store.onRefreshed("ymr_old", dto("b", null)))
+        assertEquals("ymr_new", store.refreshToken())
+        scope.cancel()
+    }
+
+    @Test
+    fun sessionEndedByTheServerSaysWhyOnce() = runTest {
+        val (store, scope) = newStore("notice")
+        store.saveSignedIn(dto("a", null))
+        // A rejection of an older token never ends the current session.
+        store.onSessionInvalid("ymr_other")
+        assertEquals("ymr_a", store.refreshToken())
+        assertNull(store.signOutNotice.value)
+
+        store.onSessionInvalid("ymr_a")
+        assertNull(store.session.value)
+        assertEquals(SignOutReason.Ended, store.signOutNotice.value)
+        // Nothing left to end: no second notice or event.
+        store.dismissSignOutNotice()
+        store.onSessionInvalid(null)
+        assertNull(store.signOutNotice.value)
+
+        store.saveSignedIn(dto("b", null, expiresAt = "2020-01-01T00:00:00Z"))
+        store.onSessionInvalid("ymr_b")
+        assertEquals(SignOutReason.Expired, store.signOutNotice.value)
+        // Signing in again clears it.
+        store.saveSignedIn(dto("c", null))
+        assertNull(store.signOutNotice.value)
         scope.cancel()
     }
 }

@@ -8,7 +8,7 @@ import com.twilighty.yuyu.core.common.result.onSuccess
 import com.twilighty.yuyu.core.data.server.ServerStore
 import com.twilighty.yuyu.core.data.session.LocalDataCleaner
 import com.twilighty.yuyu.core.data.session.SessionStore
-import com.twilighty.yuyu.core.data.session.StoredSession
+import com.twilighty.yuyu.core.data.session.SignOutReason
 import com.twilighty.yuyu.core.database.YuyuDatabase
 import com.twilighty.yuyu.core.network.NetworkJson
 import com.twilighty.yuyu.core.network.api.YuyuMobileApi
@@ -29,6 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
@@ -36,6 +38,8 @@ import kotlinx.serialization.SerializationException
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+internal val NO_SIGN_OUT_NOTICE: StateFlow<SignOutReason?> = MutableStateFlow<SignOutReason?>(null).asStateFlow()
 
 /** Where the app is in the server → sign-in flow. */
 sealed interface SessionState {
@@ -53,6 +57,11 @@ interface AuthRepository {
 
     /** Server rejected the session (refresh failed); the session is already cleared. */
     val forcedSignOuts: SharedFlow<Unit>
+
+    /** Why the server last ended the session, for the sign-in screen, until dismissed. */
+    val signOutNotice: StateFlow<SignOutReason?> get() = NO_SIGN_OUT_NOTICE
+
+    fun dismissSignOutNotice() = Unit
 
     /** Loads the stored server and session from disk. Call once at startup. */
     suspend fun initialize()
@@ -107,6 +116,10 @@ class AuthRepositoryImpl @Inject constructor(
 
     override val forcedSignOuts: SharedFlow<Unit> = sessionStore.signedOutEvents
 
+    override val signOutNotice: StateFlow<SignOutReason?> = sessionStore.signOutNotice
+
+    override fun dismissSignOutNotice() = sessionStore.dismissSignOutNotice()
+
     override suspend fun initialize() {
         serverStore.load()
         sessionStore.load()
@@ -151,25 +164,33 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun selectServer(url: HttpUrl) {
         if (serverStore.server.value != url) {
             clearLocalData()
+            // Device tokens belong to the accounts on the old server.
+            sessionStore.forgetAllDeviceTokens()
             serverStore.setServer(url)
         }
     }
 
     override suspend fun clearServer() {
         clearLocalData()
+        sessionStore.forgetAllDeviceTokens()
         serverStore.clear()
     }
 
     override suspend fun authConfig(): AppResult<AuthConfigDto> = apiCall { api.authConfig() }
 
-    override suspend fun signIn(email: String, password: String, totp: String?): AppResult<UserDto> =
-        apiCall { api.login(LoginRequest(email.trim(), password, totp?.trim()?.ifEmpty { null }, deviceName())) }
-            .onSuccess { sessionStore.save(StoredSession.from(it)) }
+    override suspend fun signIn(email: String, password: String, totp: String?): AppResult<UserDto> {
+        val trimmed = email.trim()
+        // Proof that this app signed in to this account before (contract 1.6.0), so
+        // attempts on the account from elsewhere can't pause this sign-in.
+        val deviceToken = sessionStore.deviceTokenFor(trimmed)
+        return apiCall { api.login(LoginRequest(trimmed, password, totp?.trim()?.ifEmpty { null }, deviceName()), deviceToken) }
+            .onSuccess { sessionStore.saveSignedIn(it) }
             .map { it.user }
+    }
 
     override suspend fun signInWithGoogle(idToken: String): AppResult<UserDto> =
         apiCall { api.loginWithGoogle(GoogleLoginRequest(idToken, deviceName())) }
-            .onSuccess { sessionStore.save(StoredSession.from(it)) }
+            .onSuccess { sessionStore.saveSignedIn(it) }
             .map { it.user }
 
     override suspend fun signOut() {
@@ -177,8 +198,14 @@ class AuthRepositoryImpl @Inject constructor(
         clearLocalData()
     }
 
-    override suspend fun signOutEverywhere(): AppResult<Unit> =
-        apiCallUnit { api.logoutAll() }.onSuccess { clearLocalData() }
+    override suspend fun signOutEverywhere(): AppResult<Unit> {
+        val email = sessionStore.session.value?.user?.email
+        return apiCallUnit { api.logoutAll() }.onSuccess {
+            // The server retired every device token for the account along with its sessions.
+            email?.let { sessionStore.forgetDeviceToken(it) }
+            clearLocalData()
+        }
+    }
 
     override fun webUrl(path: String): String? = serverStore.webUrl(path)
 

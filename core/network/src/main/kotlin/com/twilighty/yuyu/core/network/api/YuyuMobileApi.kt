@@ -53,6 +53,7 @@ import kotlinx.serialization.json.buildJsonObject
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -73,8 +74,15 @@ interface YuyuMobileApi {
 
     // ---- Sessions -------------------------------------------------------------------------
 
+    /**
+     * [deviceToken] is the `deviceToken` from this account's latest session (contract
+     * 1.6.0), or null. It goes in a header so a server before 1.6.0 simply ignores it.
+     */
     @POST("$PREFIX/auth/login")
-    suspend fun login(@Body body: LoginRequest): ApiEnvelope<SessionDto>
+    suspend fun login(
+        @Body body: LoginRequest,
+        @Header(DEVICE_TOKEN_HEADER) deviceToken: String? = null,
+    ): ApiEnvelope<SessionDto>
 
     @POST("$PREFIX/auth/google")
     suspend fun loginWithGoogle(@Body body: GoogleLoginRequest): ApiEnvelope<SessionDto>
@@ -340,6 +348,9 @@ interface YuyuMobileApi {
 
     companion object {
         const val PREFIX = "api/mobile/v1"
+
+        /** Contract 1.6.0: carries the known-device token on password sign-in. A secret. */
+        const val DEVICE_TOKEN_HEADER = "X-Yuyu-Device-Token"
         val EMPTY_BODY: JsonObject = buildJsonObject { }
     }
 }

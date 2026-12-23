@@ -95,6 +95,9 @@ class FixtureContractTest {
         assertTrue(session.refreshToken.startsWith("ymr_"))
         assertFalse(session.toString().contains("yma_"))
         assertFalse(session.toString().contains("ymr_"))
+        // Contract 1.6.0 known-device token: opaque, and a secret too.
+        assertTrue(session.deviceToken!!.startsWith("ykd_"))
+        assertFalse(session.toString().contains("ykd_"))
     }
 
     @Test

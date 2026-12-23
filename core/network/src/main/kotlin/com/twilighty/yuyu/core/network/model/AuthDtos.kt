@@ -33,6 +33,13 @@ data class SessionDto(
     val refreshToken: String,
     val refreshTokenExpiresAt: String,
     val user: UserDto,
+    /**
+     * Contract 1.6.0: proof that this app has signed in to this account
+     * (`ykd_…`, opaque). Absent from older servers. Kept per account by the
+     * session store and sent back on password sign-in to the same account, so
+     * sign-in attempts from elsewhere can't pause it. A secret: never log it.
+     */
+    val deviceToken: String? = null,
 ) {
     // Never print tokens, even in debug logs or crash reports.
     override fun toString(): String = "SessionDto(user=${user.id}, accessTokenExpiresAt=$accessTokenExpiresAt)"
