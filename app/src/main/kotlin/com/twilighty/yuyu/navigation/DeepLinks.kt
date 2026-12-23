@@ -90,3 +90,13 @@ object DeepLinkParser {
         }
     }.toMap()
 }
+
+/**
+ * Links that work without an account, so they are opened before the sign-in
+ * screen: door stations (PIN-protected) and feedback forms (a personal link's
+ * ticket token identifies the guest; public events' forms need nothing). Every
+ * other link waits until the person signs in.
+ */
+object SignedOutLinks {
+    fun opensWithoutAccount(link: DeepLink?): Boolean = link is DeepLink.Station || link is DeepLink.Feedback
+}

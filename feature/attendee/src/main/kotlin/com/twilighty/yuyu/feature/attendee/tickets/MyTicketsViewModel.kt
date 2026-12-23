@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
+import com.twilighty.yuyu.core.common.result.displayMessage
 import com.twilighty.yuyu.core.data.repository.MeRepository
 import com.twilighty.yuyu.core.network.model.CertificateDto
 import com.twilighty.yuyu.core.network.model.RegistrationDto
@@ -168,7 +169,7 @@ class MyTicketsViewModel @Inject constructor(
         viewModelScope.launch {
             val message = when (val r = certificateStore.saveToGallery(certificate.certificateUrl, certificate.eventTitle)) {
                 is AppResult.Success -> "Certificate saved to Pictures/Yuyu."
-                is AppResult.Failure -> r.error.message
+                is AppResult.Failure -> r.error.displayMessage
             }
             state.update { it.copy(certificateBusy = null, message = message) }
         }
@@ -182,7 +183,7 @@ class MyTicketsViewModel @Inject constructor(
                     shareUris.value = r.data
                     state.update { it.copy(certificateBusy = null) }
                 }
-                is AppResult.Failure -> state.update { it.copy(certificateBusy = null, message = r.error.message) }
+                is AppResult.Failure -> state.update { it.copy(certificateBusy = null, message = r.error.displayMessage) }
             }
         }
     }

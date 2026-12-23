@@ -8,6 +8,7 @@ import androidx.navigation.toRoute
 import com.twilighty.yuyu.core.common.dispatchers.ApplicationScope
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
+import com.twilighty.yuyu.core.common.result.displayMessage
 import com.twilighty.yuyu.core.data.repository.AuthRepository
 import com.twilighty.yuyu.core.data.repository.MeRepository
 import com.twilighty.yuyu.core.data.repository.PublicEventsRepository
@@ -184,7 +185,17 @@ class RegisterViewModel @Inject constructor(
         viewModelScope.launch {
             when (val result = repository.register(request)) {
                 is AppResult.Success -> onRegistered(s, result.data)
-                is AppResult.Failure -> state.update { applyServerError(it, result.error) }
+                is AppResult.Failure -> {
+                    val error = result.error
+                    // The event joined an event group after this page loaded: fetch it
+                    // again so the group's page can be offered instead of a bare message.
+                    val fresh = if (error is AppError.PassRequired) {
+                        (repository.event(route.orgSlug, route.eventSlug) as? AppResult.Success)?.data?.event
+                    } else {
+                        null
+                    }
+                    state.update { applyServerError(if (fresh != null) it.copy(event = fresh) else it, error) }
+                }
             }
         }
     }
@@ -229,7 +240,7 @@ class RegisterViewModel @Inject constructor(
         }
         // Rate limits (per address, per mailbox, per day): say when to try again.
         if (error is AppError.RateLimited) {
-            return s.copy(submitting = false, formError = error.messageWithWait)
+            return s.copy(submitting = false, formError = error.displayMessage)
         }
         val fieldErrors = (error as? AppError.InvalidRequest)?.fieldErrors.orEmpty()
         var nameError: String? = null

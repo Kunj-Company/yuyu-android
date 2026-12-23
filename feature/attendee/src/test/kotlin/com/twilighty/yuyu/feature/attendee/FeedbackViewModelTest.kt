@@ -117,9 +117,38 @@ class FeedbackViewModelTest {
         val vm = viewModel(user = null, ticketToken = "tkPERSONALfeedback_01")
         val s = vm.uiState.value
         assertTrue(s.closed)
-        assertEquals("https://yuyu.example/civic-tech/spring-hack-night/feedback?t=tkPERSONALfeedback_01", s.webFormUrl)
+        assertTrue(s.webFormAvailable)
+        assertEquals("https://yuyu.example/civic-tech/spring-hack-night/feedback?t=tkPERSONALfeedback_01", vm.webFormUrl())
+        // The token is never part of the UI state.
+        assertFalse(s.toString().contains("tkPERSONAL"))
         // Without a personal link there is nothing to open.
-        assertNull(viewModel(user = null).uiState.value.webFormUrl)
+        val plain = viewModel(user = null)
+        assertFalse(plain.uiState.value.webFormAvailable)
+        assertNull(plain.webFormUrl())
+    }
+
+    @Test
+    fun stalePersonalLinkFallsBackToTheEmail() {
+        events.event = AppResult.Success(guestEvent())
+        events.feedback = AppResult.Success(certificateForm)
+        // lib/feedback.ts, verbatim.
+        val stale = "This personal feedback link no longer works. Open the link from your ticket or your latest email."
+        events.feedbackResult = AppResult.Failure(AppError.InvalidRequest(stale))
+        val vm = viewModel(user = null, ticketToken = "tkSTALEfeedback_001")
+        vm.submit()
+        val s = vm.uiState.value
+        assertFalse(s.personalLink)
+        assertTrue(s.emailNeeded)
+        assertTrue(s.formError!!.startsWith(stale))
+        assertNull(s.emailError)
+        // The next try sends the typed email, not the dead token.
+        events.feedbackResult = AppResult.Success(FeedbackSubmitResultDto(null))
+        vm.onEmailChange("grace@example.org")
+        vm.submit()
+        val retry = events.feedbackRequests.last()
+        assertNull(retry.ticketToken)
+        assertEquals("grace@example.org", retry.email)
+        assertNull(vm.webFormUrl())
     }
 
     @Test
@@ -136,11 +165,12 @@ class FeedbackViewModelTest {
     }
 
     @Test
-    fun rateLimitSaysWhenToTryAgain() {
+    fun rateLimitShowsTheServerTextOnce() {
+        // app/api/feedback/route.ts answers 429 with this text and no Retry-After.
         events.feedback = AppResult.Success(certificateForm)
-        events.feedbackResult = AppResult.Failure(AppError.RateLimited("Too many attempts.", 120))
+        events.feedbackResult = AppResult.Failure(AppError.RateLimited("Too many attempts. Try again shortly.", null))
         val vm = viewModel()
         vm.submit()
-        assertEquals("Too many attempts. Try again in 2 minutes.", vm.uiState.value.formError)
+        assertEquals("Too many attempts. Try again shortly.", vm.uiState.value.formError)
     }
 }

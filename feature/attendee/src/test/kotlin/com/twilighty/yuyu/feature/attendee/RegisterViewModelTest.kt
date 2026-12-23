@@ -238,14 +238,19 @@ class RegisterViewModelTest {
     }
 
     @Test
-    fun passRequiredWithAGroupLinkBlocksWithTheGroupPage() {
+    fun passRequiredRefetchesTheEventToOfferTheGroupPage() {
         val link = EventGroupLinkDto("Community Open Day", "https://yuyu.example/civic-tech/g/community-open-day", "registration")
-        // The event loaded before the group was published; the refusal carries the news.
+        // The page loaded before the event joined a published group.
         events.event = AppResult.Success(openEvent())
         val vm = viewModel()
-        val withLink = vm.applyServerError(vm.uiState.value.copy(event = vm.uiState.value.event!!.copy(eventGroup = link)), AppError.PassRequired())
-        assertEquals(RegisterCta.Group("Community Open Day", link.url, walkIn = false), withLink.blocked)
-        assertNull(withLink.formError)
+        assertNull(vm.uiState.value.blocked)
+        events.event = AppResult.Success(openEvent().let { it.copy(event = it.event.copy(registrationOpen = false, eventGroup = link)) })
+        events.rsvp = { AppResult.Failure(AppError.PassRequired()) }
+        vm.submit()
+        val s = vm.uiState.value
+        assertEquals(RegisterCta.Group("Community Open Day", link.url, walkIn = false), s.blocked)
+        assertNull(s.formError)
+        assertFalse(s.submitting)
     }
 
     @Test
@@ -256,13 +261,19 @@ class RegisterViewModelTest {
     }
 
     @Test
-    fun rateLimitSaysWhenToTryAgain() {
+    fun rateLimitShowsTheServerTextOnce() {
+        // Server texts verbatim (lib/rateLimit.ts REGISTRATION_*_LIMIT_MESSAGE): they already say to try again.
+        val daily = "Too many registrations from this network today. Please try again later, or ask the organiser to add you."
+        val minute = "Too many registration attempts. Please try again shortly."
         events.event = AppResult.Success(openEvent())
-        events.rsvp = { AppResult.Failure(AppError.RateLimited("Too many sign-ups from this network today.", 3600)) }
+        events.rsvp = { AppResult.Failure(AppError.RateLimited(daily, 32_400)) }
         val vm = viewModel()
         vm.submit()
-        assertEquals("Too many sign-ups from this network today. Try again in 1 hour.", vm.uiState.value.formError)
+        assertEquals(daily, vm.uiState.value.formError)
         assertTrue(vm.uiState.value.errors.isEmpty())
+        events.rsvp = { AppResult.Failure(AppError.RateLimited(minute, 60)) }
+        vm.submit()
+        assertEquals(minute, vm.uiState.value.formError)
     }
 
     @Test

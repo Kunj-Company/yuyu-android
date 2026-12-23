@@ -11,12 +11,15 @@ data class MeDto(
     val judging: List<JudgingEventDto> = emptyList(),
 )
 
-/** `Me.judging[]` (`JudgingEvent`). */
+/**
+ * `Me.judging[]` (`JudgingEvent`). Every field has a default: the app doesn't
+ * use it yet, and a slip in it must never fail `/me` (sign-in).
+ */
 @Serializable
 data class JudgingEventDto(
-    val organisation: OrgRefDto,
-    val eventId: String,
-    val eventTitle: String,
+    val organisation: OrgRefDto? = null,
+    val eventId: String = "",
+    val eventTitle: String = "",
     val startDateTime: String? = null,
     val endDateTime: String? = null,
     val timezone: String = "UTC",
@@ -85,17 +88,20 @@ data class CertificateDto(
     val certificateUrl: String,
 )
 
-/** `MyTeam`: the caller's own team (names only). */
+/**
+ * `MyTeam`: the caller's own team (names only). Every field has a default so
+ * a slip in it never fails `/me/registrations` (Tickets).
+ */
 @Serializable
 data class MyTeamDto(
-    val id: String,
-    val name: String,
+    val id: String = "",
+    val name: String = "",
     /** LEADER | MEMBER. */
-    val role: String,
+    val role: String = "",
     val size: Int = 0,
     val maxSize: Int? = null,
     val members: List<TeamMemberDto> = emptyList(),
 )
 
 @Serializable
-data class TeamMemberDto(val displayName: String, val isLeader: Boolean = false)
+data class TeamMemberDto(val displayName: String = "", val isLeader: Boolean = false)

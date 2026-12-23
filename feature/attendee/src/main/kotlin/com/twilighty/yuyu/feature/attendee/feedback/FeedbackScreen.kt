@@ -109,6 +109,7 @@ internal fun FeedbackRoute(
         },
         onShareCertificate = viewModel::shareCertificate,
         onMessageShown = viewModel::onMessageShown,
+        onOpenWebForm = { viewModel.webFormUrl()?.let { openInBrowser(context, it) } },
     )
 }
 
@@ -123,6 +124,7 @@ internal fun FeedbackScreen(
     onSaveCertificate: () -> Unit,
     onShareCertificate: () -> Unit,
     onMessageShown: () -> Unit,
+    onOpenWebForm: () -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
@@ -158,19 +160,18 @@ internal fun FeedbackScreen(
                     when (shown.phase) {
                         FeedbackPhase.Loading -> LoadingState(label = "Loading the feedback form")
                         FeedbackPhase.Closed -> {
-                            val context = LocalContext.current
-                            val webFormUrl = shown.webFormUrl
                             MessageState(
                                 mood = DotFaceMood.Sleepy,
                                 title = "Feedback isn't open",
                                 body = when {
-                                    webFormUrl != null -> "This form opens with your personal feedback link on the website."
+                                    shown.webFormAvailable ->
+                                        "The app can't open this form. If feedback is still open, your personal link works on the website."
                                     shown.form == null && !shown.signedIn ->
                                         "The organisers haven't opened feedback for this event, or it has closed. If you were invited, sign in or open the feedback link from your email."
                                     else -> "The organisers haven't opened feedback for this event, or it has closed."
                                 },
-                                actionLabel = if (webFormUrl != null) "Open in browser" else null,
-                                onAction = if (webFormUrl != null) ({ openInBrowser(context, webFormUrl) }) else null,
+                                actionLabel = if (shown.webFormAvailable) "Open in browser" else null,
+                                onAction = if (shown.webFormAvailable) onOpenWebForm else null,
                             )
                         }
                         FeedbackPhase.LoadError -> MessageState(

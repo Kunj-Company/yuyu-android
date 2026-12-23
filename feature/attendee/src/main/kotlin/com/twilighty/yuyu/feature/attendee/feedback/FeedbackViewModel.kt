@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
+import com.twilighty.yuyu.core.common.result.displayMessage
 import com.twilighty.yuyu.core.common.result.getOrNull
 import com.twilighty.yuyu.core.data.repository.AuthRepository
 import com.twilighty.yuyu.core.data.repository.PublicEventsRepository
@@ -63,11 +64,12 @@ data class FeedbackUiState(
     /** The signed-in user has a confirmed registration here, so the server finds the certificate without an email. */
     val ownRegistration: Boolean = false,
     /**
-     * The website's form for a personal link the app can't open itself (the
-     * mobile form endpoint doesn't take a ticket token, so an invite-only event
-     * answers 404). Contains the ticket token: never log it.
+     * The mobile form endpoint answered 404 for a personal link: it takes no
+     * ticket token, so an invite-only event's form opens only on the website
+     * (or the form has closed). The URL, which holds the token, is built on tap
+     * by [FeedbackViewModel.webFormUrl] and never kept in this state.
      */
-    val webFormUrl: String? = null,
+    val webFormAvailable: Boolean = false,
     /** Server asked for an email even though the app hid the field: show it. */
     val emailRequested: Boolean = false,
 ) {
@@ -84,7 +86,8 @@ class FeedbackViewModel @Inject constructor(
     private val certificateStore: CertificateStore,
 ) : ViewModel() {
     private val route = savedStateHandle.toRoute<FeedbackRoute>()
-    private val ticketToken: String? = route.ticketToken?.takeIf { it.isNotBlank() }
+    /** From a personal link; dropped when the server says the link no longer works. */
+    private var ticketToken: String? = route.ticketToken?.takeIf { it.isNotBlank() }
     private val state = MutableStateFlow(FeedbackUiState(personalLink = ticketToken != null))
     val uiState: StateFlow<FeedbackUiState> = state.asStateFlow()
     private val rules = FormRules.Feedback
@@ -97,7 +100,7 @@ class FeedbackViewModel @Inject constructor(
     }
 
     fun load() {
-        state.update { it.copy(loading = true, loadError = null, webFormUrl = null) }
+        state.update { it.copy(loading = true, loadError = null, webFormAvailable = false) }
         viewModelScope.launch {
             val user = (authRepository.sessionState.firstOrNull { it !is SessionState.Loading } as? SessionState.SignedIn)?.user
             // Both calls carry the bearer token when signed in (the feedback form follows the event's audience).
@@ -129,7 +132,7 @@ class FeedbackViewModel @Inject constructor(
                             closed = notFound,
                             signedIn = user != null,
                             // An invite-only event's form opens with the personal link on the website.
-                            webFormUrl = if (notFound && ticketToken != null) personalWebUrl(ticketToken) else null,
+                            webFormAvailable = notFound && ticketToken != null,
                         )
                     }
                 }
@@ -137,9 +140,12 @@ class FeedbackViewModel @Inject constructor(
         }
     }
 
-    private fun personalWebUrl(token: String): String? =
-        authRepository.webUrl("${route.orgSlug}/${route.eventSlug}/feedback")
+    /** The website's form for the personal link (holds the ticket token: open it, never log it). */
+    fun webFormUrl(): String? {
+        val token = ticketToken ?: return null
+        return authRepository.webUrl("${route.orgSlug}/${route.eventSlug}/feedback")
             ?.toHttpUrlOrNull()?.newBuilder()?.addQueryParameter("t", token)?.build()?.toString()
+    }
 
     fun onAnswersChange(answers: AnswerState) = state.update { s ->
         val fields = s.form?.fields.orEmpty()
@@ -170,13 +176,14 @@ class FeedbackViewModel @Inject constructor(
         // Same body as the web form. On a certificate form the personal link's
         // ticket (or, server-side, the bearer user's own registration) identifies
         // the guest; the email is only the fallback the server mails a link to.
-        val email = s.email.trim().lowercase().takeIf { form.certificatesEnabled && ticketToken == null && it.isNotEmpty() }
+        val token = ticketToken
+        val email = s.email.trim().lowercase().takeIf { form.certificatesEnabled && token == null && it.isNotEmpty() }
         val request = FeedbackSubmitRequest(
             orgSlug = route.orgSlug,
             eventSlug = route.eventSlug,
             email = email,
             answers = FormLogic.buildPayload(form.fields, s.answers, rules),
-            ticketToken = ticketToken,
+            ticketToken = token,
         )
         viewModelScope.launch {
             when (val result = repository.submitFeedback(request)) {
@@ -188,7 +195,11 @@ class FeedbackViewModel @Inject constructor(
                         certificateNote = certificateNote(form, result.data, email),
                     )
                 }
-                is AppResult.Failure -> state.update { applyServerError(it, form, result.error) }
+                is AppResult.Failure -> {
+                    // A stale personal link fails every time: stop sending it and ask for the email instead.
+                    if (token != null && result.error.message.startsWith(STALE_PERSONAL_LINK)) ticketToken = null
+                    state.update { applyServerError(it, form, result.error) }
+                }
             }
         }
     }
@@ -205,10 +216,16 @@ class FeedbackViewModel @Inject constructor(
     }
 
     internal fun applyServerError(s: FeedbackUiState, form: FeedbackFormDto, error: AppError): FeedbackUiState {
-        val message = error.shownMessage()
+        val message = error.displayMessage
         val key = FormLogic.fieldForServerMessage(form.fields, message)
         return when {
             key != null -> s.copy(submitting = false, errors = mapOf(key to message))
+            s.personalLink && message.startsWith(STALE_PERSONAL_LINK) -> s.copy(
+                submitting = false,
+                personalLink = false,
+                emailRequested = true,
+                formError = if (form.certificatesEnabled) "$message Or enter the email you registered with." else message,
+            )
             // The certificate needs an address (also when the app had hidden the field).
             form.certificatesEnabled && !s.personalLink && message.contains("email", ignoreCase = true) ->
                 s.copy(submitting = false, emailRequested = true, emailError = message)
@@ -225,7 +242,7 @@ class FeedbackViewModel @Inject constructor(
         viewModelScope.launch {
             when (val r = certificateStore.saveToGallery(url, state.value.form?.title ?: route.eventSlug)) {
                 is AppResult.Success -> state.update { it.copy(certificateBusy = false, certificateSaved = true, message = "Certificate saved to Pictures/Yuyu.") }
-                is AppResult.Failure -> state.update { it.copy(certificateBusy = false, message = r.error.shownMessage()) }
+                is AppResult.Failure -> state.update { it.copy(certificateBusy = false, message = r.error.displayMessage) }
             }
         }
     }
@@ -239,7 +256,7 @@ class FeedbackViewModel @Inject constructor(
                     shareUris.value = r.data
                     state.update { it.copy(certificateBusy = false) }
                 }
-                is AppResult.Failure -> state.update { it.copy(certificateBusy = false, message = r.error.shownMessage()) }
+                is AppResult.Failure -> state.update { it.copy(certificateBusy = false, message = r.error.displayMessage) }
             }
         }
     }
@@ -250,9 +267,9 @@ class FeedbackViewModel @Inject constructor(
 
     fun onMessageShown() = state.update { it.copy(message = null) }
 
-    private fun AppError.shownMessage(): String = (this as? AppError.RateLimited)?.messageWithWait ?: message
-
     private companion object {
+        /** Start of the server's answer for a personal link whose ticket no longer matches (lib/feedback.ts). */
+        const val STALE_PERSONAL_LINK = "This personal feedback link no longer works"
         val EMAIL = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     }
 }

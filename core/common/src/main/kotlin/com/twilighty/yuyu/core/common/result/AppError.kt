@@ -54,11 +54,15 @@ sealed interface AppError {
         override val message: String = "Too many attempts. Try again shortly.",
         val retryAfterSeconds: Long? = null,
     ) : AppError {
-        /** [message], plus "Try again in …" from Retry-After when the server's text doesn't already say when. */
+        /**
+         * The server's [message] as is when it already tells people to try again
+         * or wait (every current server text does); otherwise [message] plus
+         * "Try again in …" from Retry-After.
+         */
         val messageWithWait: String
             get() {
                 val seconds = retryAfterSeconds?.takeIf { it > 0 } ?: return message
-                if (message.contains("try again in", ignoreCase = true)) return message
+                if (ALREADY_SAYS_WHEN.any { message.contains(it, ignoreCase = true) }) return message
                 val wait = when {
                     seconds < 60 -> "a few seconds".takeIf { seconds < 15 } ?: "under a minute"
                     seconds < 3600 -> ((seconds + 59) / 60).let { if (it == 1L) "1 minute" else "$it minutes" }
@@ -66,6 +70,10 @@ sealed interface AppError {
                 }
                 return "${message.trimEnd()} Try again in $wait."
             }
+
+        private companion object {
+            val ALREADY_SAYS_WHEN = listOf("try again", "wait")
+        }
     }
 
     /** 5xx / INTERNAL_ERROR. */
@@ -80,3 +88,7 @@ sealed interface AppError {
     /** Anything unexpected (malformed response, unknown code). */
     data class Unknown(override val message: String = "Something went wrong. Try again.") : AppError
 }
+
+/** [AppError.message] for display; a rate limit says how long to wait when the server's text doesn't. */
+val AppError.displayMessage: String
+    get() = (this as? AppError.RateLimited)?.messageWithWait ?: message

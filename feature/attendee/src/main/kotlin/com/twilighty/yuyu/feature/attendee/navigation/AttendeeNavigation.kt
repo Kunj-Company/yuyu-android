@@ -123,9 +123,18 @@ fun NavGraphBuilder.attendeeGraph(navController: NavController) {
                 onOpenEvent = { org, event -> navController.navigateToEventDetail(org, event) { launchSingleTop = true } },
             )
         }
-        composable<FeedbackRoute> {
-            FeedbackScreenRoute(onBack = navController::popBackStack)
-        }
+        feedbackScreen(navController)
+    }
+}
+
+/**
+ * The feedback form on its own. Also registered while signed out: a personal
+ * feedback link (`?t=`) from an email works without an account, and public
+ * events' forms need none either.
+ */
+fun NavGraphBuilder.feedbackScreen(navController: NavController) {
+    composable<FeedbackRoute> {
+        FeedbackScreenRoute(onBack = navController::popBackStack)
     }
 }
 

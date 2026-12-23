@@ -73,9 +73,21 @@ class ApiErrorParserTest {
 
     @Test
     fun rateLimitWaitIsAddedOnlyWhenTheMessageDoesNotSayWhen() {
+        // The server's own texts (lib/rateLimit.ts, lib/mfaLockout.ts, lib/mobile/http.ts) are shown as they are.
+        listOf(
+            "Too many registration attempts. Please try again shortly." to 60L,
+            "Too many registrations from this network today. Please try again later, or ask the organiser to add you." to 32_400L,
+            "Too many incorrect codes. Try again in 4 minutes." to 240L,
+            "Too many sign-in attempts. Try again shortly." to 60L,
+            "Too many requests. Try again shortly." to 60L,
+            "Too many attempts. Try again shortly." to 60L,
+        ).forEach { (text, seconds) ->
+            assertEquals(text, AppError.RateLimited(text, seconds).messageWithWait)
+            assertEquals(text, (ApiErrorParser.parse(429, envelope("RATE_LIMITED", text), retryAfter = seconds.toString()) as AppError.RateLimited).messageWithWait)
+        }
+        // A text that doesn't say when gets the Retry-After wait.
         assertEquals("Slow down. Try again in 2 minutes.", AppError.RateLimited("Slow down.", 90).messageWithWait)
         assertEquals("Slow down. Try again in 1 hour.", AppError.RateLimited("Slow down.", 3600).messageWithWait)
-        assertEquals("Too many incorrect codes. Try again in 4 minutes.", AppError.RateLimited("Too many incorrect codes. Try again in 4 minutes.", 240).messageWithWait)
         assertEquals("Slow down.", AppError.RateLimited("Slow down.", null).messageWithWait)
         assertEquals(AppError.RateLimited("Slow down.", null), ApiErrorParser.parse(429, envelope("RATE_LIMITED", "Slow down."), retryAfter = "Wed, 21 Oct 2026 07:28:00 GMT"))
     }

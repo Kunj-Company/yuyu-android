@@ -115,13 +115,14 @@ class AndroidCertificateStore @Inject constructor(
     }
 }
 
-/** Certificates are A4 JPEGs of a few MB; anything far larger isn't one. */
-internal const val MAX_CERTIFICATE_BYTES: Long = 25L * 1024 * 1024
+/** Certificates render to about 1 MB; anything far larger isn't one (and must not fill a small phone's heap). */
+internal const val MAX_CERTIFICATE_BYTES: Long = 10L * 1024 * 1024
 
 /**
  * Maps a certificate download (`GET /api/feedback/certificate/:token`) to a
- * result: only a JPEG is saved, 429 and 503 ("busy") carry Retry-After, and an
- * oversized body is refused instead of exhausting memory.
+ * result: only a JPEG is saved (by Content-Type and the JPEG start bytes), 429
+ * and 503 ("busy") carry Retry-After, and an oversized body is refused instead
+ * of exhausting memory.
  */
 internal fun certificateResult(
     code: Int,
@@ -138,8 +139,14 @@ internal fun certificateResult(
                 type != null && type != "image/jpeg" && type != "image/jpg" ->
                     AppResult.Failure(AppError.Unknown("The server didn't send a certificate image. Try again later."))
                 contentLength > MAX_CERTIFICATE_BYTES -> AppResult.Failure(AppError.Unknown("This certificate is too large to save."))
-                else -> read()?.let { AppResult.Success(it) }
-                    ?: AppResult.Failure(AppError.Unknown("This certificate is too large to save."))
+                else -> {
+                    val bytes = read() ?: return AppResult.Failure(AppError.Unknown("This certificate is too large to save."))
+                    if (isJpeg(bytes)) {
+                        AppResult.Success(bytes)
+                    } else {
+                        AppResult.Failure(AppError.Unknown("The server didn't send a certificate image. Try again later."))
+                    }
+                }
             }
         }
         code == 404 -> AppResult.Failure(AppError.NotFound("This certificate is no longer available."))
@@ -163,3 +170,7 @@ internal fun readBounded(input: java.io.InputStream, limit: Long = MAX_CERTIFICA
     }
     return out.toByteArray()
 }
+
+/** JPEG files start with the SOI marker `FF D8 FF`. */
+internal fun isJpeg(bytes: ByteArray): Boolean =
+    bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()

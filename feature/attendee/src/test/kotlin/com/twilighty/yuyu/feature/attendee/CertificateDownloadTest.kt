@@ -20,6 +20,10 @@ class CertificateDownloadTest {
         assertArrayEquals(jpeg, (ok as AppResult.Success).data)
         val html = certificateResult(200, "text/html; charset=utf-8", null, 10) { error("must not read") }
         assertTrue((html as AppResult.Failure).error is AppError.Unknown)
+        // Without a Content-Type the bytes decide.
+        assertTrue(certificateResult(200, null, null, -1) { jpeg } is AppResult.Success)
+        assertTrue(certificateResult(200, null, null, -1) { "<html>".toByteArray() } is AppResult.Failure)
+        assertTrue(certificateResult(200, "image/jpeg", null, -1) { ByteArray(0) } is AppResult.Failure)
     }
 
     @Test
@@ -34,7 +38,7 @@ class CertificateDownloadTest {
 
     @Test
     fun oversizedBodiesAreRefused() {
-        assertTrue(certificateResult(200, "image/jpeg", null, 100L * 1024 * 1024) { error("must not read") } is AppResult.Failure)
+        assertTrue(certificateResult(200, "image/jpeg", null, 11L * 1024 * 1024) { error("must not read") } is AppResult.Failure)
         assertNull(readBounded(ByteArrayInputStream(ByteArray(11)), limit = 10))
         assertEquals(10, readBounded(ByteArrayInputStream(ByteArray(10)), limit = 10)!!.size)
         // A body without a length is bounded while reading.
