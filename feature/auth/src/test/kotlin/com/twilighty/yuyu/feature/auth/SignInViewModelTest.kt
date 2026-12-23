@@ -226,4 +226,15 @@ class SignInViewModelTest {
         assertNull(vm.uiState.value.notice)
         assertNull(auth.notice.value)
     }
+
+    @Test
+    fun googleSignInLimitPausesTheGoogleButtonToo() = runTest {
+        auth.googleResult = AppResult.Failure(AppError.RateLimited("Too many sign-in attempts. Try again shortly.", 30))
+        val vm = SignInViewModel(auth)
+        vm.onGoogleIdToken("id-token")
+        assertTrue(vm.uiState.value.paused)
+        assertEquals("Too many attempts. Try again in 30 s.", vm.uiState.value.error)
+        advanceTimeBy(31_000)
+        assertFalse(vm.uiState.value.paused)
+    }
 }

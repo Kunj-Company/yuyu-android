@@ -75,8 +75,8 @@ interface YuyuMobileApi {
     // ---- Sessions -------------------------------------------------------------------------
 
     /**
-     * [deviceToken] is the `deviceToken` from this account's latest session (contract
-     * 1.6.0), or null. It goes in a header so a server before 1.6.0 simply ignores it.
+     * [deviceToken] is the `deviceToken` kept for this account, or null. It goes in a
+     * header, which servers that don't support it ignore.
      */
     @POST("$PREFIX/auth/login")
     suspend fun login(
@@ -349,7 +349,7 @@ interface YuyuMobileApi {
     companion object {
         const val PREFIX = "api/mobile/v1"
 
-        /** Contract 1.6.0: carries the known-device token on password sign-in. A secret. */
+        /** Carries the stored device token on password sign-in (when the server supports it). A secret. */
         const val DEVICE_TOKEN_HEADER = "X-Yuyu-Device-Token"
         val EMPTY_BODY: JsonObject = buildJsonObject { }
     }

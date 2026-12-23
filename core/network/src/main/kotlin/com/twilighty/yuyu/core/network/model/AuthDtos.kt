@@ -34,10 +34,9 @@ data class SessionDto(
     val refreshTokenExpiresAt: String,
     val user: UserDto,
     /**
-     * Contract 1.6.0: proof that this app has signed in to this account
-     * (`ykd_…`, opaque). Absent from older servers. Kept per account by the
-     * session store and sent back on password sign-in to the same account, so
-     * sign-in attempts from elsewhere can't pause it. A secret: never log it.
+     * Opaque device token (`ykd_…`), when the server supports it (contract 1.6.0);
+     * absent otherwise. The session store keeps it per account and the app sends it
+     * back on password sign-in to the same account. A secret: never log it.
      */
     val deviceToken: String? = null,
 ) {

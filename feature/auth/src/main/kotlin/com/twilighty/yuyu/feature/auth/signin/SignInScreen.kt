@@ -198,6 +198,8 @@ internal fun SignInContent(
                                         fullWidth = true,
                                         loading = state.googleSubmitting,
                                         loadingText = "Signing in…",
+                                        // Waiting out a sign-in limit: nothing is sent until it ends.
+                                        enabled = !state.paused,
                                     )
                                 }
                                 if (state.config?.signupEnabled != false) {

@@ -139,6 +139,7 @@ class SignInViewModel @Inject constructor(
     }
 
     fun onGoogleIdToken(idToken: String) {
+        if (state.value.paused) return
         dismissNotice()
         state.update { it.copy(googleSubmitting = true, error = null) }
         viewModelScope.launch {
@@ -146,7 +147,10 @@ class SignInViewModel @Inject constructor(
                 is AppResult.Success -> state.update { it.copy(googleSubmitting = false) }
                 is AppResult.Failure -> {
                     val error = result.error
-                    state.update { it.copy(googleSubmitting = false, error = googleErrorMessage(error)) }
+                    state.update {
+                        it.copy(googleSubmitting = false, error = googleErrorMessage(error), paused = it.paused || error is AppError.RateLimited)
+                    }
+                    if (error is AppError.RateLimited) pauseFor(error.retryAfterSeconds)
                     // Refused because the server no longer offers Google sign-in (for example it
                     // lacks the app's client ids): reload its settings so the button goes away.
                     if (error is AppError.Forbidden) loadConfig()
@@ -220,6 +224,8 @@ class SignInViewModel @Inject constructor(
         SignOutReason.Expired -> "Your sign-in has expired. Sign in again to continue."
         SignOutReason.Ended -> "You've been signed out. This happens after a password change or " +
             "\"Sign out everywhere\". Sign in again to continue."
+        SignOutReason.Interrupted -> "The connection dropped while your sign-in was being renewed, so you've been " +
+            "signed out to keep your account safe. Sign in again to continue."
     }
 
     private fun codeRejectedMessage(recoveryCode: Boolean) =
