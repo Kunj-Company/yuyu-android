@@ -7,6 +7,7 @@ import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.data.repository.CheckInRepository
 import com.twilighty.yuyu.core.data.repository.OrganiserEventsRepository
+import com.twilighty.yuyu.core.data.repository.WaitingCheckIns
 import com.twilighty.yuyu.feature.checkin.connectivity.ConnectivityObserver
 import com.twilighty.yuyu.feature.checkin.domain.CheckInCounts
 import com.twilighty.yuyu.feature.checkin.domain.DeskMode
@@ -34,6 +35,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** What to do with check-ins another account queued, once confirmed. */
+sealed interface WaitingAction {
+    val group: WaitingCheckIns
+
+    data class Discard(override val group: WaitingCheckIns) : WaitingAction
+
+    /** Only for check-ins from before the update whose account is unknown. */
+    data class SendWithThisAccount(override val group: WaitingCheckIns) : WaitingAction
+}
+
 data class ScannerUiState(
     val eventTitle: String? = null,
     /** Set when the server says this account can't check guests in for the event. */
@@ -53,6 +64,10 @@ data class ScannerUiState(
     val message: String? = null,
     val sheet: SheetState = SheetState.Hidden,
     val lookup: LookupState = LookupState(),
+    /** Check-ins on this phone queued by other accounts (never sent as this one). */
+    val waiting: List<WaitingCheckIns> = emptyList(),
+    /** A discard or claim of [waiting] check-ins the person has to confirm. */
+    val confirmWaiting: WaitingAction? = null,
 ) {
     val pendingCount: Int get() = pending.size
     val hasRoster: Boolean get() = rosterCount > 0
@@ -87,6 +102,7 @@ class ScannerViewModel @Inject constructor(
         val syncing: Boolean = false,
         val syncReport: SyncReport? = null,
         val message: String? = null,
+        val confirmWaiting: WaitingAction? = null,
     )
 
     private val local = MutableStateFlow(Local())
@@ -111,7 +127,7 @@ class ScannerViewModel @Inject constructor(
     private val pending: Flow<List<PendingItem>> =
         combine(repository.observePending(eventId), names) { queue, byId -> SyncReportMapper.pendingItems(queue, byId) }
 
-    val uiState: StateFlow<ScannerUiState> =
+    private val base: Flow<ScannerUiState> =
         combine(local, flow.sheet, flow.lookup, pending, online) { l, sheet, lookup, queue, isOnline ->
             ScannerUiState(
                 eventTitle = l.eventTitle,
@@ -130,8 +146,13 @@ class ScannerViewModel @Inject constructor(
                 message = l.message,
                 sheet = sheet,
                 lookup = lookup,
+                confirmWaiting = l.confirmWaiting,
             )
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, ScannerUiState())
+        }
+
+    val uiState: StateFlow<ScannerUiState> =
+        combine(base, repository.observeWaitingForOtherAccounts(eventId)) { state, waiting -> state.copy(waiting = waiting) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, ScannerUiState())
 
     init {
         viewModelScope.launch {
@@ -165,6 +186,35 @@ class ScannerViewModel @Inject constructor(
     fun dismissSheet() = flow.dismiss()
     fun dismissSyncReport() = local.update { it.copy(syncReport = null) }
     fun messageShown() = local.update { it.copy(message = null) }
+
+    /** Asks before discarding another account's queued check-ins. */
+    fun askDiscardWaiting(group: WaitingCheckIns) = local.update { it.copy(confirmWaiting = WaitingAction.Discard(group)) }
+
+    /** Asks before sending check-ins of an unknown account (from before the update) as this account. */
+    fun askSendWaitingWithThisAccount(group: WaitingCheckIns) {
+        if (group.unknownAccount) local.update { it.copy(confirmWaiting = WaitingAction.SendWithThisAccount(group)) }
+    }
+
+    fun dismissWaitingAction() = local.update { it.copy(confirmWaiting = null) }
+
+    fun confirmWaitingAction() {
+        val action = local.value.confirmWaiting ?: return
+        local.update { it.copy(confirmWaiting = null) }
+        viewModelScope.launch {
+            val message = when (action) {
+                is WaitingAction.Discard -> {
+                    val n = repository.discardWaiting(eventId, action.group.ownerUserId)
+                    "Discarded $n ${if (n == 1) "check-in" else "check-ins"}."
+                }
+                is WaitingAction.SendWithThisAccount -> {
+                    val n = repository.claimUnknownWaiting(eventId)
+                    if (online.value && n > 0) syncNow()
+                    "$n ${if (n == 1) "check-in" else "check-ins"} will sync with your account."
+                }
+            }
+            local.update { it.copy(message = message) }
+        }
+    }
 
     /** Refreshes the counter every 30 s; run while the screen is visible. */
     suspend fun pollStats() {
@@ -230,7 +280,13 @@ class ScannerViewModel @Inject constructor(
                 is AppResult.Failure -> local.update {
                     it.copy(
                         syncing = false,
-                        message = if (result.error is AppError.Network) "Still offline. Check-ins will sync when you're connected." else result.error.message,
+                        message = when (result.error) {
+                            is AppError.Network -> "Still offline. Check-ins will sync when you're connected."
+                            // The repository already scheduled the retry; nothing is lost.
+                            is AppError.RateLimited -> "The server is busy. Check-ins stay on this phone and sync in a minute."
+                            is AppError.Unauthenticated -> "Sign in again to sync. Check-ins stay on this phone until then."
+                            else -> result.error.message
+                        },
                     )
                 }
             }

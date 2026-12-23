@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import com.twilighty.yuyu.core.data.sync.OfflineCheckInGuard
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import javax.inject.Provider
@@ -19,6 +20,15 @@ class YuyuApplication : Application(), Configuration.Provider, SingletonImageLoa
     /** The Coil loader built on the authed OkHttp client (see NetworkModule). */
     @Inject
     lateinit var imageLoader: Provider<ImageLoader>
+
+    /** Keeps offline guest lists and queued check-ins with the account they belong to. */
+    @Inject
+    lateinit var offlineCheckInGuard: OfflineCheckInGuard
+
+    override fun onCreate() {
+        super.onCreate()
+        offlineCheckInGuard.start()
+    }
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()

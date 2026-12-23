@@ -43,6 +43,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.twilighty.yuyu.core.data.repository.WaitingCheckIns
+import com.twilighty.yuyu.core.designsystem.component.ConfirmDialog
 import com.twilighty.yuyu.core.designsystem.component.ErrorState
 import com.twilighty.yuyu.core.designsystem.component.ListRow
 import com.twilighty.yuyu.core.designsystem.component.SectionHeader
@@ -111,6 +113,13 @@ internal fun ScannerScreen(onBack: () -> Unit, viewModel: ScannerViewModel = hil
                 enter = bannerEnter(reduced),
                 exit = bannerExit(reduced),
             ) { OfflineBanner(state, onSync = viewModel::syncNow) }
+            state.waiting.forEach { group ->
+                WaitingForAccountCard(
+                    group,
+                    onDiscard = { viewModel.askDiscardWaiting(group) },
+                    onSendWithThisAccount = { viewModel.askSendWaitingWithThisAccount(group) },
+                )
+            }
             CounterTile(state.counts)
             FindGuestPanel(
                 mode = state.mode,
@@ -139,6 +148,30 @@ internal fun ScannerScreen(onBack: () -> Unit, viewModel: ScannerViewModel = hil
                 exit = bannerExit(reduced),
             ) { PendingList(state) }
             RecentCheckIns(state.recent)
+        }
+    }
+
+    state.confirmWaiting?.let { action ->
+        val count = checkInCount(action.group.count)
+        when (action) {
+            is WaitingAction.Discard -> ConfirmDialog(
+                title = "Discard $count?",
+                body = "They were scanned at the door with ${accountName(action.group)} and haven't reached the server. " +
+                    "Discarded check-ins are gone for good: those guests won't show as checked in. " +
+                    "To keep them, cancel and sign in again as that account to sync them.",
+                confirmLabel = "Discard $count",
+                onConfirm = viewModel::confirmWaitingAction,
+                onDismiss = viewModel::dismissWaitingAction,
+                danger = true,
+            )
+            is WaitingAction.SendWithThisAccount -> ConfirmDialog(
+                title = "Send $count with your account?",
+                body = "They were saved before the app update, and the app can't tell which account scanned them. " +
+                    "Send them only if you or your team scanned them for this event; the server records them as your check-ins.",
+                confirmLabel = "Send with my account",
+                onConfirm = viewModel::confirmWaitingAction,
+                onDismiss = viewModel::dismissWaitingAction,
+            )
         }
     }
 
@@ -200,6 +233,47 @@ private fun OfflineBanner(state: ScannerUiState, onSync: () -> Unit) {
                 fullWidth = true,
                 modifier = Modifier.padding(top = 12.dp),
             )
+        }
+    }
+}
+
+private fun checkInCount(n: Int) = if (n == 1) "1 check-in" else "$n check-ins"
+
+private fun accountName(group: WaitingCheckIns) = group.ownerLabel?.takeIf { it.isNotBlank() } ?: "another account"
+
+/** Another account's unsynced check-ins: kept, never sent as this account, discarded only on request. */
+@Composable
+private fun WaitingForAccountCard(group: WaitingCheckIns, onDiscard: () -> Unit, onSendWithThisAccount: () -> Unit) {
+    val c = YuyuTheme.colors
+    YuyuCard(tone = YuyuCardTone.Tint) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.Schedule, contentDescription = null, tint = c.warningFg)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (group.unknownAccount) {
+                        "${checkInCount(group.count)} from before the app update"
+                    } else {
+                        "${checkInCount(group.count)} waiting for ${accountName(group)} to sign in again"
+                    },
+                    style = YuyuTheme.typography.label,
+                    color = c.text,
+                )
+                Text(
+                    if (group.unknownAccount) {
+                        "They haven't synced, and the app can't tell which account scanned them."
+                    } else {
+                        "They sync when that account signs in on this phone. They are never sent as you."
+                    },
+                    style = YuyuTheme.typography.caption,
+                    color = c.textSecondary,
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
+            if (group.unknownAccount) {
+                YuyuButton("Send with my account", onSendWithThisAccount, variant = YuyuButtonVariant.Secondary)
+            }
+            YuyuButton("Discard…", onDiscard, variant = YuyuButtonVariant.Quiet)
         }
     }
 }

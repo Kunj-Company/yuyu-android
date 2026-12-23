@@ -138,6 +138,7 @@ private fun ColumnScope.ReadyContent(state: SheetState.Ready, onConfirm: () -> U
         }
     }
     GuestHeader(state.guest)
+    GuestNotes(state.guest, YuyuTheme.colors.textSecondary)
     if (state.guest.offline) OfflineNote("Checked against the guest list saved on this phone.")
     DetailRows("At the door", state.guest.checkInDetails)
     DetailRows("Registration", state.guest.registrationDetails)
@@ -171,6 +172,7 @@ private fun AdmittedContent(state: SheetState.Admitted, onUndo: () -> Unit, onDi
             style = YuyuTheme.typography.bodyUiMedium,
             color = OnSolid,
         )
+        GuestNotes(state.guest, OnSolid)
         state.guest.checkInDetails.forEach { detail ->
             Text("${detail.label}: ${detail.value}", style = YuyuTheme.typography.bodyUi, color = OnSolid)
         }
@@ -220,6 +222,7 @@ private fun AlreadyInContent(state: SheetState.AlreadyIn, onDismiss: () -> Unit)
             style = YuyuTheme.typography.bodyUiMedium,
             color = c.warningFg,
         )
+        GuestNotes(state.guest, c.warningFg)
         state.guest.checkInDetails.forEach { detail ->
             Text("${detail.label}: ${detail.value}", style = YuyuTheme.typography.bodyUi, color = c.text)
         }
@@ -283,6 +286,18 @@ private fun GuestHeader(guest: GuestPreview) {
         Text(guest.displayName, style = YuyuTheme.typography.h1, color = YuyuTheme.colors.text)
         guest.email?.let { Text(it, style = YuyuTheme.typography.bodyUi, color = YuyuTheme.colors.textSecondary) }
         StatusChip(statusLabel(guest.status), statusTone(guest.status))
+    }
+}
+
+/**
+ * The day a per-day result is about, and the event-group main-entry note
+ * (contract 1.2.0), which never blocks entry.
+ */
+@Composable
+private fun GuestNotes(guest: GuestPreview, color: Color) {
+    guest.dayLabel?.let { Text("For $it", style = YuyuTheme.typography.bodyUiMedium, color = color) }
+    if (guest.notAtMainEntryToday) {
+        Text("Not checked in at main entry today", style = YuyuTheme.typography.bodyUi, color = color)
     }
 }
 

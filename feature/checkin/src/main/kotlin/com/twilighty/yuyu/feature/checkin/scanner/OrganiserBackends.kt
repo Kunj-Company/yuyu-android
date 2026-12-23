@@ -3,6 +3,7 @@ package com.twilighty.yuyu.feature.checkin.scanner
 import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.common.result.map
 import com.twilighty.yuyu.core.data.repository.CheckInRepository
+import com.twilighty.yuyu.core.data.repository.OfflineCodeMatch
 import com.twilighty.yuyu.feature.checkin.domain.AdmitResult
 import com.twilighty.yuyu.feature.checkin.domain.GuestPreview
 import com.twilighty.yuyu.feature.checkin.domain.LookupGuest
@@ -41,7 +42,7 @@ internal class OrganiserCheckInBackend(
 }
 
 /**
- * The offline roster (tokens stored only as SHA-256) and queue in Room. The
+ * The offline roster (ticket tokens and pass codes stored only as SHA-256) and queue in Room. The
  * gate is applied locally with the server's rules; the server re-checks on sync.
  */
 internal class OrganiserOfflineBackend(
@@ -50,14 +51,13 @@ internal class OrganiserOfflineBackend(
     private val eventId: String,
     private val now: () -> Instant = Instant::now,
 ) : OfflineCheckInBackend {
-    override suspend fun matchCode(rawInput: String): OfflineMatch {
-        val guest = repository.findOfflineByCode(eventId, rawInput)
-        return when {
-            guest != null -> OfflineMatch.Found(guest.toPreview())
-            repository.rosterInfo(eventId).count == 0 -> OfflineMatch.NoRoster
-            else -> OfflineMatch.NotInRoster
+    override suspend fun matchCode(rawInput: String): OfflineMatch =
+        when (val match = repository.matchOfflineCode(eventId, rawInput)) {
+            is OfflineCodeMatch.Found -> OfflineMatch.Found(match.guest.toPreview())
+            OfflineCodeMatch.PassNeedsConnection -> OfflineMatch.PassNeedsConnection
+            OfflineCodeMatch.NotFound ->
+                if (repository.rosterInfo(eventId).count == 0) OfflineMatch.NoRoster else OfflineMatch.NotInRoster
         }
-    }
 
     override suspend fun findRsvp(rsvpId: String, force: Boolean): GuestPreview? =
         repository.findOfflineByRsvp(eventId, rsvpId)?.toPreview(force)

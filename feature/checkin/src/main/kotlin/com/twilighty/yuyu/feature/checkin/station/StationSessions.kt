@@ -58,8 +58,15 @@ internal class StationCheckInBackend(
 
 /** Plain-language messages for station failures. Server texts are UI-safe and kept. */
 object StationErrors {
-    /** The station proof is missing or expired: unlock again. */
-    fun isAccessLost(error: AppError): Boolean = error is AppError.Unauthenticated
+    /**
+     * The station proof is missing or expired, or the station is off: unlock
+     * again. Current servers answer 401; servers before the December 2026
+     * security release answered "no station" with a 400 and this text.
+     */
+    fun isAccessLost(error: AppError): Boolean =
+        error is AppError.Unauthenticated || (error is AppError.InvalidRequest && error.message == LEGACY_NO_ACCESS)
+
+    private const val LEGACY_NO_ACCESS = "Station access is unavailable."
 
     fun forUnlock(error: AppError): String = when (error) {
         is AppError.Unauthenticated -> error.message.takeUnless { it == AppError.Unauthenticated().message }
