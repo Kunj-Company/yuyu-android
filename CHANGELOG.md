@@ -11,6 +11,18 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - Explore tab: discover and search public events, first in the bottom bar as on iOS.
 - About screen with what's new, the people who build Yuyu, and the version.
 - Schedule shows the hall each session is in and the event venue, with a map link.
+- Check-in: event-group passes work with the offline guest list; a pass the saved list doesn't have asks for a connection instead of being turned away.
+- Check-in: events with separate check-in for each day show which day a result is for, and the offline guest list lets people in again on the next day.
+- Check-in: a note when a pass hasn't been through today's main entry (it never blocks entry).
+
+### Changed
+- The offline guest list keeps only fingerprints of tickets and passes on the phone, never the codes themselves.
+- The offline guest list is deleted as soon as your session ends, and another account signing in on the phone never sees or sends your guest list or unsynced check-ins.
+- Offline check-ins sync in smaller batches; when the server is busy they wait on the phone and sync a minute later instead of showing an error. Nothing queued is ever dropped.
+- Offline check-ins also sync in the background after the app was closed, and again when you sign back in.
+
+### Fixed
+- Sending an email to guests again after a failed or interrupted send no longer emails everyone twice.
 
 ## [0.1.0] - 2026-10-27
 
