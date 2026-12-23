@@ -168,12 +168,55 @@ class SessionStoreTest {
         assertNull(store.session.value)
         assertEquals("ykd_second", SessionStore(dataStore, cipher).deviceTokenFor("ada@example.test"))
 
-        // Removing the account forgets it.
+        // "Sign out everywhere" forgets it.
         store.forgetDeviceToken("ADA@example.test")
         assertNull(store.deviceTokenFor("ada@example.test"))
+
+        // Tokens belong to one server: the same server again keeps them, another drops them.
+        store.keepDeviceTokensOnlyFor("https://events.example.test/")
         store.saveSignedIn(dto("d", "ykd_third"))
-        store.forgetAllDeviceTokens()
+        store.keepDeviceTokensOnlyFor("https://events.example.test/")
+        assertEquals("ykd_third", store.deviceTokenFor("ada@example.test"))
+        store.keepDeviceTokensOnlyFor("https://other.example.test/")
         assertNull(store.deviceTokenFor("ada@example.test"))
+        scope.cancel()
+    }
+
+    @Test
+    fun aSessionThatCannotBeSavedIsNotLeftOnDiskToBeReplayed() = runTest {
+        val file = File(tmp.root, "keystore-fails-later.preferences_pb")
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val dataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
+        var failing = false
+        val flaky = object : SecretCipher {
+            override fun encrypt(plaintext: ByteArray): ByteArray =
+                if (failing) throw java.security.ProviderException("Keystore unavailable") else cipher.encrypt(plaintext)
+            override fun decrypt(ciphertext: ByteArray): ByteArray = cipher.decrypt(ciphertext)
+        }
+        val store = SessionStore(dataStore, flaky)
+        store.saveSignedIn(dto("a", null))
+        assertEquals("ymr_a", SessionStore(dataStore, cipher).load()?.refreshToken)
+
+        // The refresh exchanged ymr_a; the new session can't be written.
+        failing = true
+        assertTrue(store.onRefreshed("ymr_a", dto("b", null)))
+        assertEquals("ymr_b", store.refreshToken())
+        // A restart finds no session rather than the spent ymr_a.
+        assertNull(SessionStore(dataStore, cipher).load())
+        scope.cancel()
+    }
+
+    @Test
+    fun anEndedSessionLeavesAWipeMarkerUntilItsDataIsGone() = runTest {
+        val (store, scope) = newStore("wipe-marker")
+        store.saveSignedIn(dto("a", null))
+        assertFalse(store.accountWipePending())
+        store.onRefreshLost("ymr_a")
+        assertNull(store.session.value)
+        assertEquals(SignOutReason.Interrupted, store.signOutNotice.value)
+        assertTrue(store.accountWipePending())
+        store.accountWipeDone()
+        assertFalse(store.accountWipePending())
         scope.cancel()
     }
 

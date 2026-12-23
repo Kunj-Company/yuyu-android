@@ -6,10 +6,10 @@ import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.common.result.map
 import com.twilighty.yuyu.core.common.result.onSuccess
 import com.twilighty.yuyu.core.data.server.ServerStore
-import com.twilighty.yuyu.core.data.session.LocalDataCleaner
+import com.twilighty.yuyu.core.data.session.AccountDataWiper
+import com.twilighty.yuyu.core.data.session.ForcedSignOutCleanup
 import com.twilighty.yuyu.core.data.session.SessionStore
 import com.twilighty.yuyu.core.data.session.SignOutReason
-import com.twilighty.yuyu.core.database.YuyuDatabase
 import com.twilighty.yuyu.core.network.NetworkJson
 import com.twilighty.yuyu.core.network.api.YuyuMobileApi
 import com.twilighty.yuyu.core.network.di.BareClient
@@ -97,9 +97,9 @@ class AuthRepositoryImpl @Inject constructor(
     private val api: YuyuMobileApi,
     private val sessionStore: SessionStore,
     private val serverStore: ServerStore,
-    private val database: YuyuDatabase,
     @param:BareClient private val bareClient: OkHttpClient,
-    private val cleaners: Set<@JvmSuppressWildcards LocalDataCleaner>,
+    private val wiper: AccountDataWiper,
+    private val forcedSignOutCleanup: ForcedSignOutCleanup,
 ) : AuthRepository {
 
     private val initialized = MutableStateFlow(false)
@@ -123,6 +123,9 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun initialize() {
         serverStore.load()
         sessionStore.load()
+        // A session that ended in a background process left its data behind: wipe it first.
+        runCatching { forcedSignOutCleanup.runPending() }
+        forcedSignOutCleanup.start()
         initialized.value = true
     }
 
@@ -162,17 +165,17 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     override suspend fun selectServer(url: HttpUrl) {
+        // Device tokens are kept for one server: choosing a different one drops them,
+        // coming back to the same one (after "Change server") keeps them.
+        sessionStore.keepDeviceTokensOnlyFor(url.toString())
         if (serverStore.server.value != url) {
             clearLocalData()
-            // Device tokens belong to the accounts on the old server.
-            sessionStore.forgetAllDeviceTokens()
             serverStore.setServer(url)
         }
     }
 
     override suspend fun clearServer() {
         clearLocalData()
-        sessionStore.forgetAllDeviceTokens()
         serverStore.clear()
     }
 
@@ -180,8 +183,7 @@ class AuthRepositoryImpl @Inject constructor(
 
     override suspend fun signIn(email: String, password: String, totp: String?): AppResult<UserDto> {
         val trimmed = email.trim()
-        // Proof that this app signed in to this account before (contract 1.6.0), so
-        // attempts on the account from elsewhere can't pause this sign-in.
+        // The device token this phone was given for the account, if any; sent back on password sign-in.
         val deviceToken = sessionStore.deviceTokenFor(trimmed)
         return apiCall { api.login(LoginRequest(trimmed, password, totp?.trim()?.ifEmpty { null }, deviceName()), deviceToken) }
             .onSuccess { sessionStore.saveSignedIn(it) }
@@ -201,7 +203,7 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun signOutEverywhere(): AppResult<Unit> {
         val email = sessionStore.session.value?.user?.email
         return apiCallUnit { api.logoutAll() }.onSuccess {
-            // The server retired every device token for the account along with its sessions.
+            // Signing out everywhere also retires this phone's device token for the account.
             email?.let { sessionStore.forgetDeviceToken(it) }
             clearLocalData()
         }
@@ -209,11 +211,11 @@ class AuthRepositoryImpl @Inject constructor(
 
     override fun webUrl(path: String): String? = serverStore.webUrl(path)
 
+    /** The person signed out (or changed server): the session and everything of the account go. */
     private suspend fun clearLocalData() {
         sessionStore.clear()
-        withContext(Dispatchers.IO) { database.clearAllTables() }
-        // One feature's failure must never leave another feature's data behind.
-        for (cleaner in cleaners) runCatching { cleaner.clear() }
+        wiper.wipe(keepUnsentCheckIns = false)
+        sessionStore.accountWipeDone()
     }
 
     private fun deviceName(): String =
