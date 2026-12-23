@@ -363,19 +363,27 @@ class BroadcastComposeViewModelTest {
         assertEquals(first, repository.sendKeys[2])
 
         // A changed message is a new message: new key.
+        val originalSubject = vm.subject
         vm.onSubjectChange(TextFieldValue("Doors open at 7"))
         reviewAndConfirm(vm)
         advanceUntilIdle()
         val edited = repository.sendKeys[3]
         assertTrue(edited != null && edited != first)
 
-        // The replay answer is an ordinary success; the next message starts a fresh key.
+        // Undoing the edit finds the first message's key again.
+        vm.onSubjectChange(originalSubject)
+        reviewAndConfirm(vm)
+        advanceUntilIdle()
+        assertEquals(first, repository.sendKeys[4])
+
+        // The replay answer is an ordinary success; that message's key is forgotten.
         repository.sendResult = AppResult.Success(SendBroadcastResultDto("bc1", 42))
         reviewAndConfirm(vm)
         advanceUntilIdle()
-        assertEquals(edited, repository.sendKeys[4])
+        assertEquals(first, repository.sendKeys[5])
         assertEquals(42, vm.uiState.value.sentCount)
-        assertNull(handle.get<String>(BroadcastComposeViewModel.KEY_SEND_KEY))
+        assertNull(vm.rememberedKey(repository.sendCalls[5]))
+        assertEquals(edited, vm.rememberedKey(repository.sendCalls[3]))
     }
 
     @Test

@@ -452,14 +452,14 @@ class BroadcastComposeViewModel @Inject constructor(
                 is AppResult.Success -> {
                     // A retry of a message that already went out is answered with that same
                     // broadcast, so success is success either way.
-                    forgetIdempotencyKey()
+                    forgetIdempotencyKey(request)
                     onSent(result.data.recipientCount)
                 }
                 is AppResult.Failure -> {
                     // Keep the key for any other failure: the request may have reached the
                     // server, and sending the same message again must not email everyone twice.
                     // CONFLICT means the server holds this key for a different message.
-                    if (result.error is AppError.Conflict) forgetIdempotencyKey()
+                    if (result.error is AppError.Conflict) forgetIdempotencyKey(request)
                     handleError(result.error)
                 }
             }
@@ -470,25 +470,45 @@ class BroadcastComposeViewModel @Inject constructor(
     /**
      * The `Idempotency-Key` for [request] (contract 1.5.0): the key remembered for
      * exactly this message (same audience, subject, body and design) when an
-     * earlier send of it failed, otherwise a new one. Kept in [SavedStateHandle]
-     * so it survives process death between a failed send and the retry.
+     * earlier send of it failed, otherwise a new one. Keys of the last
+     * [MAX_SEND_KEYS] failed messages are kept, so editing a message and then
+     * undoing the edit still finds the first key. Kept in [SavedStateHandle] so
+     * they survive process death between a failed send and the retry.
      */
     private fun idempotencyKeyFor(request: SendBroadcastRequest): String {
         val fingerprint = fingerprint(request)
-        val saved = savedStateHandle.get<String>(KEY_SEND_KEY)
-        if (saved != null && savedStateHandle.get<String>(KEY_SEND_FINGERPRINT) == fingerprint && isValidBroadcastIdempotencyKey(saved)) {
-            return saved
-        }
+        val keys = sendKeys()
+        keys[fingerprint]?.takeIf(::isValidBroadcastIdempotencyKey)?.let { return it }
         val key = newBroadcastIdempotencyKey()
-        savedStateHandle[KEY_SEND_KEY] = key
-        savedStateHandle[KEY_SEND_FINGERPRINT] = fingerprint
+        keys.remove(fingerprint)
+        keys[fingerprint] = key
+        saveSendKeys(keys)
         return key
     }
 
-    private fun forgetIdempotencyKey() {
-        savedStateHandle.remove<String>(KEY_SEND_KEY)
-        savedStateHandle.remove<String>(KEY_SEND_FINGERPRINT)
+    private fun forgetIdempotencyKey(request: SendBroadcastRequest) {
+        val keys = sendKeys()
+        if (keys.remove(fingerprint(request)) != null) saveSendKeys(keys)
     }
+
+    /** Fingerprint → key, oldest first, stored as "fingerprint:key" strings. */
+    private fun sendKeys(): LinkedHashMap<String, String> {
+        val map = LinkedHashMap<String, String>()
+        savedStateHandle.get<ArrayList<String>>(KEY_SEND_KEYS).orEmpty().forEach { entry ->
+            val fingerprint = entry.substringBefore(':', "")
+            val key = entry.substringAfter(':', "")
+            if (fingerprint.isNotEmpty() && key.isNotEmpty()) map[fingerprint] = key
+        }
+        return map
+    }
+
+    private fun saveSendKeys(keys: LinkedHashMap<String, String>) {
+        val entries = keys.entries.toList().takeLast(MAX_SEND_KEYS).map { "${it.key}:${it.value}" }
+        savedStateHandle[KEY_SEND_KEYS] = ArrayList(entries)
+    }
+
+    /** The key remembered for [request], if any (tests). */
+    internal fun rememberedKey(request: SendBroadcastRequest): String? = sendKeys()[fingerprint(request)]
 
     fun undoSend() {
         if (cancelCountdown()) state.update { it.copy(message = "Sending cancelled. Nothing was sent.") }
@@ -567,8 +587,8 @@ class BroadcastComposeViewModel @Inject constructor(
 
     companion object {
         const val KEY_DRAFT = "broadcast.draft"
-        const val KEY_SEND_KEY = "broadcast.sendKey"
-        const val KEY_SEND_FINGERPRINT = "broadcast.sendFingerprint"
+        const val KEY_SEND_KEYS = "broadcast.sendKeys"
+        private const val MAX_SEND_KEYS = 8
 
         /** SHA-256 over every field the server compares, so only an identical message reuses a key. */
         internal fun fingerprint(request: SendBroadcastRequest): String {
