@@ -6,6 +6,8 @@ plugins {
 
 android {
     namespace = "com.twilighty.yuyu.core.database"
+    // MigrationTestHelper reads the exported schemas as assets in the Robolectric tests.
+    sourceSets.getByName("test").assets.srcDir("$projectDir/schemas")
 }
 
 room {
