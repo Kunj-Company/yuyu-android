@@ -5,7 +5,11 @@ import com.twilighty.yuyu.core.network.error.ApiErrorParser
 import com.twilighty.yuyu.core.network.model.ApiEnvelope
 import com.twilighty.yuyu.core.network.model.BroadcastMetaDto
 import com.twilighty.yuyu.core.network.model.CheckInPreviewDto
+import com.twilighty.yuyu.core.network.model.CheckInResultDto
+import com.twilighty.yuyu.core.network.model.CheckInStatsDto
+import com.twilighty.yuyu.core.network.model.EventGroupEntry
 import com.twilighty.yuyu.core.network.model.GuestPageDto
+import com.twilighty.yuyu.core.network.model.LookupRowsDto
 import com.twilighty.yuyu.core.network.model.MeDto
 import com.twilighty.yuyu.core.network.model.OrgEventDetailResponseDto
 import com.twilighty.yuyu.core.network.model.OrgEventsDto
@@ -27,9 +31,12 @@ import org.junit.Test
 
 /**
  * Deserialises every server fixture (docs/mobile-api-fixtures, copied into
- * test resources) with the app's DTOs using a **strict** decoder: an unknown
- * or renamed field fails the build, so model drift is caught here.
- * When the backend adds a fixture, add it to [serializers].
+ * test resources; contract 1.5.0) with the app's DTOs. Fixtures the app fully
+ * models use a **strict** decoder: an unknown or renamed field fails the
+ * build, so model drift is caught here. Fixtures for fields the app doesn't
+ * model yet ([lenient]) and for features it has no screens for ([unused]) must
+ * still decode with the app's own tolerant [NetworkJson], so they can never
+ * crash it. When the backend adds a fixture, add it to one of the three maps.
  */
 class FixtureContractTest {
     private val strict = Json {
@@ -40,17 +47,37 @@ class FixtureContractTest {
 
     private val serializers: Map<String, KSerializer<*>> = mapOf(
         "broadcasts-meta.json" to ApiEnvelope.serializer(BroadcastMetaDto.serializer()),
-        "check-in-preview.json" to ApiEnvelope.serializer(CheckInPreviewDto.serializer()),
         "error.json" to ApiEnvelope.serializer(JsonElement.serializer()),
+        "error-team-member.json" to ApiEnvelope.serializer(JsonElement.serializer()),
         "guests.json" to ApiEnvelope.serializer(GuestPageDto.serializer()),
         "me.json" to ApiEnvelope.serializer(MeDto.serializer()),
         "org-events.json" to ApiEnvelope.serializer(OrgEventsDto.serializer()),
         "org-event-detail.json" to ApiEnvelope.serializer(OrgEventDetailResponseDto.serializer()),
         "registration-state.json" to ApiEnvelope.serializer(RegistrationStateDto.serializer()),
         "public-event.json" to ApiEnvelope.serializer(PublicEventResponseDto.serializer()),
+        "public-event-grouped.json" to ApiEnvelope.serializer(PublicEventResponseDto.serializer()),
         "schedule.json" to ApiEnvelope.serializer(OrgScheduleDto.serializer()),
         "registrations.json" to ApiEnvelope.serializer(RegistrationsDto.serializer()),
         "session.json" to ApiEnvelope.serializer(SessionDto.serializer()),
+    )
+
+    /**
+     * Check-in fixtures with fields the check-in screens don't model yet (team
+     * name, per-day check-in 1.1.0, main-entry note 1.2.0). Move each to
+     * [serializers] once its DTO carries every field.
+     */
+    private val lenient: Map<String, KSerializer<*>> = mapOf(
+        "check-in-preview.json" to ApiEnvelope.serializer(CheckInPreviewDto.serializer()),
+        "check-in-daily.json" to ApiEnvelope.serializer(CheckInResultDto.serializer()),
+        "check-in-main-entry-note.json" to ApiEnvelope.serializer(CheckInResultDto.serializer()),
+        "check-in-stats-daily.json" to ApiEnvelope.serializer(CheckInStatsDto.serializer()),
+        "lookup-daily.json" to ApiEnvelope.serializer(LookupRowsDto.serializer()),
+    )
+
+    /** Teams and judging: no screens in the app yet. */
+    private val unused = setOf(
+        "my-team.json", "team.json", "teams.json", "judging-criteria.json",
+        "judge-next.json", "judge-scores-saved.json", "judge-submission.json", "judge-submissions.json",
     )
 
     private fun fixtureDir(): File {
@@ -63,7 +90,51 @@ class FixtureContractTest {
     @Test
     fun everyFixtureHasADtoMapping() {
         val files = fixtureDir().listFiles { f -> f.extension == "json" }!!.map { it.name }.toSet()
-        assertEquals("Fixtures without a DTO mapping", emptySet<String>(), files - serializers.keys)
+        assertEquals("Fixtures without a DTO mapping", emptySet<String>(), files - serializers.keys - lenient.keys - unused)
+        assertEquals("Mapped fixtures that no longer exist", emptySet<String>(), serializers.keys + lenient.keys + unused - files)
+    }
+
+    @Test
+    fun lenientAndUnusedFixturesDecodeWithTheAppsJson() {
+        lenient.forEach { (name, serializer) ->
+            val decoded = runCatching { NetworkJson.decodeFromString(serializer, read(name)) as ApiEnvelope<*> }
+            assertTrue("$name failed: ${decoded.exceptionOrNull()?.message}", decoded.isSuccess)
+            assertNotNull("$name data", decoded.getOrThrow().data)
+        }
+        unused.forEach { name ->
+            val envelope = NetworkJson.decodeFromString(ApiEnvelope.serializer(JsonElement.serializer()), read(name))
+            assertTrue(name, envelope.ok)
+        }
+    }
+
+    @Test
+    fun groupedPublicEventCarriesTheGroupLink() {
+        val data = strict.decodeFromString(ApiEnvelope.serializer(PublicEventResponseDto.serializer()), read("public-event-grouped.json")).data!!
+        val group = requireNotNull(data.event.eventGroup)
+        assertEquals("Community Open Day", group.title)
+        assertEquals("https://yuyu.example/civic-tech/g/community-open-day", group.url)
+        assertEquals(EventGroupEntry.BOTH, group.entry)
+        // Earlier apps keep showing it as closed.
+        assertFalse(data.event.registrationOpen)
+        assertNull(strict.decodeFromString(ApiEnvelope.serializer(PublicEventResponseDto.serializer()), read("public-event.json")).data!!.event.eventGroup)
+    }
+
+    @Test
+    fun registrationsCarryTeamsAndMeCarriesJudging() {
+        val regs = strict.decodeFromString(ApiEnvelope.serializer(RegistrationsDto.serializer()), read("registrations.json")).data!!
+        val team = requireNotNull(regs.upcoming.first().team)
+        assertEquals("Byte Club", team.name)
+        assertEquals(3, team.members.size)
+        assertEquals("TEAM", regs.upcoming.first().event.registrationMode)
+        val me = strict.decodeFromString(ApiEnvelope.serializer(MeDto.serializer()), read("me.json")).data!!
+        assertEquals("OPEN", me.judging.single().judgingStatus)
+    }
+
+    @Test
+    fun teamMemberErrorKeepsTheServerMessage() {
+        val error = ApiErrorParser.parse(409, read("error-team-member.json"))
+        assertTrue(error is AppError.Conflict)
+        assertTrue(error.message.startsWith("This registration belongs to a team."))
     }
 
     @Test
@@ -72,7 +143,7 @@ class FixtureContractTest {
             val decoded = runCatching { strict.decodeFromString(serializer, read(name)) }
             assertTrue("$name failed: ${decoded.exceptionOrNull()?.message}", decoded.isSuccess)
             val envelope = decoded.getOrThrow() as ApiEnvelope<*>
-            if (name == "error.json") assertFalse(envelope.ok) else assertNotNull("$name data", envelope.data)
+            if (name.startsWith("error")) assertFalse(envelope.ok) else assertNotNull("$name data", envelope.data)
         }
     }
 
@@ -130,7 +201,7 @@ class FixtureContractTest {
 
     @Test
     fun checkInPreviewGateNeedsForce() {
-        val preview = strict.decodeFromString(ApiEnvelope.serializer(CheckInPreviewDto.serializer()), read("check-in-preview.json")).data!!
+        val preview = NetworkJson.decodeFromString(ApiEnvelope.serializer(CheckInPreviewDto.serializer()), read("check-in-preview.json")).data!!
         assertFalse(preview.gate.ok)
         assertTrue(preview.gate.needsForce)
     }

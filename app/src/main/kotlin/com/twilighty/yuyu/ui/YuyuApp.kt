@@ -57,6 +57,7 @@ import com.twilighty.yuyu.feature.attendee.navigation.exploreGraph
 import com.twilighty.yuyu.feature.attendee.navigation.attendeeGraph
 import com.twilighty.yuyu.feature.attendee.navigation.navigateToDiscover
 import com.twilighty.yuyu.feature.attendee.navigation.navigateToEventDetail
+import com.twilighty.yuyu.feature.attendee.navigation.feedbackScreen
 import com.twilighty.yuyu.feature.attendee.navigation.navigateToFeedback
 import com.twilighty.yuyu.feature.attendee.navigation.navigateToTicket
 import com.twilighty.yuyu.feature.auth.navigation.AboutRoute
@@ -78,6 +79,7 @@ import com.twilighty.yuyu.feature.organiser.navigation.OrganiserGraph
 import com.twilighty.yuyu.feature.organiser.navigation.OrganiserHomeRoute
 import com.twilighty.yuyu.feature.organiser.navigation.organiserGraph
 import com.twilighty.yuyu.navigation.DeepLink
+import com.twilighty.yuyu.navigation.SignedOutLinks
 import kotlinx.serialization.Serializable
 
 /** Debug-only design-system gallery (reached from Account). */
@@ -133,6 +135,8 @@ private fun SignedOutHost(hasServer: Boolean, viewModel: AppViewModel) {
         signedOutGraph(onOpenStation = { navController.navigateToOpenStation() })
         // Door stations need no account: volunteers open them from a station link.
         stationGraph(navController)
+        // Nor do feedback forms: guests open their personal link from an email.
+        feedbackScreen(navController)
     }
     LaunchedEffect(hasServer) {
         // Only move when the step really changed (e.g. server saved, or "Use a different server").
@@ -147,10 +151,14 @@ private fun SignedOutHost(hasServer: Boolean, viewModel: AppViewModel) {
     // After the step check above (effects run in order), so it isn't undone by it.
     val pending by viewModel.pendingDeepLink.collectAsStateWithLifecycle()
     LaunchedEffect(pending, hasServer) {
-        val link = pending as? DeepLink.Station ?: return@LaunchedEffect
-        if (!hasServer) return@LaunchedEffect
+        val link = pending
+        if (!hasServer || !SignedOutLinks.opensWithoutAccount(link)) return@LaunchedEffect
         viewModel.consumeDeepLink()
-        navController.navigateToStationUnlock(link.orgSlug, link.eventSlug)
+        when (link) {
+            is DeepLink.Station -> navController.navigateToStationUnlock(link.orgSlug, link.eventSlug)
+            is DeepLink.Feedback -> navController.navigateToFeedback(link.orgSlug, link.eventSlug, link.ticketToken)
+            else -> Unit
+        }
     }
 }
 
@@ -169,7 +177,7 @@ private fun SignedInApp(state: AppUiState, viewModel: AppViewModel) {
         when (link) {
             is DeepLink.Ticket -> navController.navigateToTicket(link.token)
             is DeepLink.Event -> navController.navigateToEventDetail(link.orgSlug, link.eventSlug)
-            is DeepLink.Feedback -> navController.navigateToFeedback(link.orgSlug, link.eventSlug)
+            is DeepLink.Feedback -> navController.navigateToFeedback(link.orgSlug, link.eventSlug, link.ticketToken)
             is DeepLink.Station -> navController.navigateToStationUnlock(link.orgSlug, link.eventSlug)
             is DeepLink.Discover -> navController.navigateToDiscover(link.query)
             is DeepLink.ShortCode -> {

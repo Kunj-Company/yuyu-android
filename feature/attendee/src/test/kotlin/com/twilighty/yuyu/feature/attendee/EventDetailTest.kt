@@ -2,6 +2,7 @@ package com.twilighty.yuyu.feature.attendee
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.LinkAnnotation
+import com.twilighty.yuyu.core.network.model.EventGroupLinkDto
 import com.twilighty.yuyu.core.network.model.MyRsvpDto
 import com.twilighty.yuyu.feature.attendee.event.RegisterCta
 import com.twilighty.yuyu.feature.attendee.event.RichText
@@ -32,6 +33,38 @@ class EventDetailTest {
         )
         // A cancelled RSVP can register again.
         assertTrue(registerCta(open.copy(registration = open.registration.copy(myRsvp = MyRsvpDto("r", "CANCELLED", null)))) is RegisterCta.Open)
+    }
+
+    @Test
+    fun eventGroupLinkReplacesTheClosedBar() {
+        val reason = "Registration for this event is through its event group."
+        val grouped = open.copy(event = open.event.copy(registrationOpen = false, registrationClosedReason = reason))
+        val url = "https://yuyu.example/civic-tech/g/community-open-day"
+        assertEquals(
+            RegisterCta.Group("Community Open Day", url, walkIn = false),
+            registerCta(grouped.copy(event = grouped.event.copy(eventGroup = EventGroupLinkDto("Community Open Day", url, "both")))),
+        )
+        assertEquals(
+            RegisterCta.Group("Community Open Day", url, walkIn = true),
+            registerCta(grouped.copy(event = grouped.event.copy(eventGroup = EventGroupLinkDto("Community Open Day", url, "walk_in")))),
+        )
+        // An entry mode this app doesn't know is treated like online registration.
+        assertEquals(false, (registerCta(grouped.copy(event = grouped.event.copy(eventGroup = EventGroupLinkDto("G", url, "lottery")))) as RegisterCta.Group).walkIn)
+        // Only web addresses are opened; otherwise the server's closed reason stays.
+        assertEquals(RegisterCta.Closed(reason), registerCta(grouped.copy(event = grouped.event.copy(eventGroup = EventGroupLinkDto("G", "javascript:alert(1)", "both")))))
+        // Older servers (no link) keep the closed bar.
+        assertEquals(RegisterCta.Closed(reason), registerCta(grouped))
+        // An existing registration (a pass holder's) still wins.
+        assertEquals(
+            RegisterCta.Registered("tk"),
+            registerCta(grouped.copy(registration = grouped.registration.copy(myRsvp = MyRsvpDto("r", "CONFIRMED", "tk")), event = grouped.event.copy(eventGroup = EventGroupLinkDto("G", url, "both")))),
+        )
+    }
+
+    @Test
+    fun groupedFixtureShowsTheGroupPage() {
+        val grouped = Fixtures.data("public-event-grouped.json", com.twilighty.yuyu.core.network.model.PublicEventResponseDto.serializer())
+        assertEquals(RegisterCta.Group("Community Open Day", "https://yuyu.example/civic-tech/g/community-open-day", walkIn = false), registerCta(grouped))
     }
 
     @Test

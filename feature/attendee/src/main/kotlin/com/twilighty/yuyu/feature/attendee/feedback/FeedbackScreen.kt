@@ -71,6 +71,7 @@ import com.twilighty.yuyu.core.designsystem.motion.YuyuStateTransition
 import com.twilighty.yuyu.core.designsystem.motion.appearOnEnter
 import com.twilighty.yuyu.core.designsystem.theme.YuyuSpacing
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
+import com.twilighty.yuyu.core.designsystem.util.openInBrowser
 import com.twilighty.yuyu.core.network.model.FeedbackFormDto
 import com.twilighty.yuyu.feature.attendee.common.AnimatedRevealValue
 import com.twilighty.yuyu.feature.attendee.common.successPop
@@ -108,6 +109,7 @@ internal fun FeedbackRoute(
         },
         onShareCertificate = viewModel::shareCertificate,
         onMessageShown = viewModel::onMessageShown,
+        onOpenWebForm = { viewModel.webFormUrl()?.let { openInBrowser(context, it) } },
     )
 }
 
@@ -122,6 +124,7 @@ internal fun FeedbackScreen(
     onSaveCertificate: () -> Unit,
     onShareCertificate: () -> Unit,
     onMessageShown: () -> Unit,
+    onOpenWebForm: () -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
@@ -156,11 +159,21 @@ internal fun FeedbackScreen(
                     val shownForm = shown.form
                     when (shown.phase) {
                         FeedbackPhase.Loading -> LoadingState(label = "Loading the feedback form")
-                        FeedbackPhase.Closed -> MessageState(
-                            mood = DotFaceMood.Sleepy,
-                            title = "Feedback isn't open",
-                            body = "The organisers haven't opened feedback for this event, or it has closed.",
-                        )
+                        FeedbackPhase.Closed -> {
+                            MessageState(
+                                mood = DotFaceMood.Sleepy,
+                                title = "Feedback isn't open",
+                                body = when {
+                                    shown.webFormAvailable ->
+                                        "The app can't open this form. If feedback is still open, your personal link works on the website."
+                                    shown.form == null && !shown.signedIn ->
+                                        "The organisers haven't opened feedback for this event, or it has closed. If you were invited, sign in or open the feedback link from your email."
+                                    else -> "The organisers haven't opened feedback for this event, or it has closed."
+                                },
+                                actionLabel = if (shown.webFormAvailable) "Open in browser" else null,
+                                onAction = if (shown.webFormAvailable) onOpenWebForm else null,
+                            )
+                        }
                         FeedbackPhase.LoadError -> MessageState(
                             mood = if (shown.offline) DotFaceMood.Sleepy else DotFaceMood.Sad,
                             title = if (shown.offline) "You're offline" else "Couldn't load the form",
@@ -217,12 +230,12 @@ private fun FeedbackForm(
             rules = FormRules.Feedback,
             enabled = !state.submitting,
         )
-        if (form.certificatesEnabled) {
+        if (state.emailNeeded) {
             YuyuTextField(
                 value = state.email,
                 onValueChange = onEmailChange,
                 label = "Email for your certificate",
-                helper = "Use the email you registered with. We check it against confirmed registrations.",
+                helper = "Use the email you registered with. If it has a confirmed registration, we'll email it a link to your certificate.",
                 error = state.emailError,
                 useAccentFocus = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
@@ -288,6 +301,15 @@ private fun ThankYou(state: FeedbackUiState, onSave: () -> Unit, onShare: () -> 
             textAlign = TextAlign.Center,
             modifier = Modifier.appearOnEnter(delayMillis = 100),
         )
+        state.certificateNote?.takeIf { state.certificateUrl == null }?.let { note ->
+            Text(
+                note,
+                style = YuyuTheme.typography.body,
+                color = c.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.appearOnEnter(delayMillis = 140).testTag("feedback-certificate-note"),
+            )
+        }
         AnimatedRevealValue(state.certificateUrl) {
             Column(
                 Modifier.fillMaxWidth().appearOnEnter(delayMillis = 140),
