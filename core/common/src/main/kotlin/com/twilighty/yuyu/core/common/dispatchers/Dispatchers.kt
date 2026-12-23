@@ -1,6 +1,6 @@
 package com.twilighty.yuyu.core.common.dispatchers
 
-import android.util.Log
+import com.twilighty.yuyu.core.common.diagnostics.UnexpectedFailures
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -45,11 +45,15 @@ object DispatchersModule {
 
 /**
  * Fire-and-forget work in the application scope (refreshing the ticket cache
- * after a check-in, the sign-out cleanup) must never take the whole app down:
- * an unexpected failure (a full disk under Room, a Keystore hiccup) is logged
- * and that one job ends. Without a handler, the coroutine machinery would hand
- * the exception to the thread's default handler, which kills the process.
+ * after a check-in, the sign-out cleanup) must never take the whole app down in
+ * release builds: an unexpected failure (a full disk under Room, a Keystore
+ * hiccup) is logged and that one job ends. Debug builds crash instead, through
+ * the thread's default handler, so such bugs are not hidden during development.
  */
 val LoggingExceptionHandler = CoroutineExceptionHandler { _, throwable ->
-    Log.e("YuyuAppScope", "Background work failed", throwable)
+    UnexpectedFailures.log("Background work failed", throwable)
+    if (UnexpectedFailures.strict) {
+        val thread = Thread.currentThread()
+        thread.uncaughtExceptionHandler?.uncaughtException(thread, throwable) ?: throw throwable
+    }
 }
