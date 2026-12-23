@@ -37,7 +37,12 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,6 +84,16 @@ sealed interface OfflineCodeMatch {
 data class RosterInfo(val generatedAt: String?, val count: Int)
 
 /**
+ * Check-ins on this phone queued by another account (or, from before the
+ * upgrade, by an account the app can't name). They are never sent under the
+ * signed-in account; they wait for their own account, or for an explicit choice.
+ */
+data class WaitingCheckIns(val ownerUserId: String, val ownerLabel: String?, val count: Int) {
+    /** Saved before owners were recorded, with no account signed in to claim them. */
+    val unknownAccount: Boolean get() = ownerUserId == PendingCheckInEntity.OWNER_UNKNOWN
+}
+
+/**
  * Organiser check-in (requires the event CHECK_IN permission server-side),
  * plus the offline roster and queue. Offline decisions are hints only: the
  * server re-applies every rule when the queue syncs.
@@ -117,8 +132,23 @@ interface CheckInRepository {
      * for [rsvpId] (it already synced, so undo it online instead).
      */
     suspend fun undoOfflineCheckIn(eventId: String, rsvpId: String): Boolean
+    /** This account's queued check-ins for [eventId] (the ones a sync sends). */
     fun observePending(eventId: String): Flow<List<PendingCheckInEntity>>
+
+    /** Queued check-ins across all events and accounts (the sign-out warning counts these). */
     fun observePendingCount(): Flow<Int>
+
+    /** Queued check-ins for [eventId] that belong to other accounts, by account. */
+    fun observeWaitingForOtherAccounts(eventId: String): Flow<List<WaitingCheckIns>> = flowOf(emptyList())
+
+    /** Discards [ownerUserId]'s queued check-ins for [eventId]; only after the person confirmed it. Returns how many. */
+    suspend fun discardWaiting(eventId: String, ownerUserId: String): Int = 0
+
+    /**
+     * Sends check-ins from before the upgrade whose account is unknown under the
+     * signed-in account (an explicit, confirmed choice), then syncs. Returns how many.
+     */
+    suspend fun claimUnknownWaiting(eventId: String): Int = 0
 
     /** Pushes queued check-ins for one event now. */
     suspend fun syncPending(orgSlug: String, eventId: String): AppResult<SyncCheckInsResultDto>
@@ -216,8 +246,9 @@ class CheckInRepositoryImpl @Inject constructor(
                 checkInDayStartMinute = roster.checkInDayStartMinute.takeIf { daily },
             )
             rosterDao.replaceRoster(meta, rows)
-            // Re-apply queued offline check-ins on top of the fresh copy.
-            pendingDao.forEvent(eventId).forEach { markRow(eventId, it.rsvpId, it.checkedInAt, it.day.ifEmpty { null }) }
+            // Re-apply queued offline check-ins on top of the fresh copy. An entry queued
+            // without a day counts, like on the server, for the day its scan time falls on.
+            pendingDao.forEvent(eventId).forEach { markRow(eventId, it.rsvpId, it.checkedInAt, it.day.ifEmpty { null } ?: dayOf(meta, it.checkedInAt)) }
             RosterInfo(roster.generatedAt, rows.size)
         }
     }
@@ -248,11 +279,16 @@ class CheckInRepositoryImpl @Inject constructor(
     override suspend fun rosterInfo(eventId: String) =
         runCatching { RosterInfo(rosterDao.generatedAt(eventId), rosterDao.count(eventId)) }.getOrElse { RosterInfo(null, 0) }
 
+    /** Re-reads today's day every minute, so an open list rolls over at the day-start minute. */
     override fun observeRoster(eventId: String): Flow<List<OfflineGuest>> =
-        rosterDao.observeRoster(eventId).map { rows ->
-            val day = offlineDay(eventId)
-            rows.map { it.toOffline(day) }
+        combine(rosterDao.observeRoster(eventId), dayTicks(eventId)) { rows, day -> rows.map { it.toOffline(day) } }
+
+    private fun dayTicks(eventId: String): Flow<String?> = flow {
+        while (true) {
+            emit(offlineDay(eventId))
+            delay(DAY_CHECK_MILLIS)
         }
+    }.distinctUntilChanged()
 
     override suspend fun findOfflineByCode(eventId: String, rawInput: String): OfflineGuest? =
         (matchOfflineCode(eventId, rawInput) as? OfflineCodeMatch.Found)?.guest
@@ -284,10 +320,17 @@ class CheckInRepositoryImpl @Inject constructor(
     /** Today's event day for a per-day roster, worked out offline like the server; null otherwise. */
     private suspend fun offlineDay(eventId: String): String? {
         val meta = runCatching { rosterDao.meta(eventId) }.getOrNull() ?: return null
+        return dayAt(meta, clock())
+    }
+
+    private fun dayAt(meta: RosterMetaEntity, instant: Instant): String? {
         if (!meta.dailyCheckIn) return null
         val days = decodeDays(meta.checkInDaysJson).map { it.date }.filter(OfflineCheckInRules::isDay).sorted()
-        return OfflineCheckInRules.checkInDay(days, meta.timezone, meta.checkInDayStartMinute, clock())
+        return OfflineCheckInRules.checkInDay(days, meta.timezone, meta.checkInDayStartMinute, instant)
     }
+
+    private fun dayOf(meta: RosterMetaEntity, checkedInAt: String): String? =
+        runCatching { Instant.parse(checkedInAt) }.getOrNull()?.let { dayAt(meta, it) }
 
     override suspend fun recordOfflineCheckIn(orgSlug: String, eventId: String, rsvpId: String, force: Boolean) {
         val now = clock()
@@ -302,7 +345,9 @@ class CheckInRepositoryImpl @Inject constructor(
                 createdAt = now.toEpochMilli(),
                 clientMutationId = UUID.randomUUID().toString(),
                 day = day.orEmpty(),
-                ownerUserId = owner.currentUserId().orEmpty(),
+                // Never "": an entry without a known account is kept but never sent automatically.
+                ownerUserId = owner.currentUserId() ?: PendingCheckInEntity.OWNER_UNKNOWN,
+                ownerLabel = owner.currentUserLabel().orEmpty(),
             ),
         )
         markRow(eventId, rsvpId, now.toString(), day)
@@ -316,9 +361,34 @@ class CheckInRepositoryImpl @Inject constructor(
         return true
     }
 
-    override fun observePending(eventId: String) = pendingDao.observeForEvent(eventId)
+    override fun observePending(eventId: String): Flow<List<PendingCheckInEntity>> =
+        pendingDao.observeForEvent(eventId).map { rows ->
+            val me = owner.currentUserId()
+            rows.filter { it.ownerUserId == me }
+        }
 
     override fun observePendingCount() = pendingDao.observeTotalCount()
+
+    override fun observeWaitingForOtherAccounts(eventId: String): Flow<List<WaitingCheckIns>> =
+        pendingDao.observeForEvent(eventId).map { rows ->
+            val me = owner.currentUserId()
+            rows.filter { it.ownerUserId != me }
+                .groupBy { it.ownerUserId }
+                .map { (ownerId, entries) -> WaitingCheckIns(ownerId, entries.firstOrNull { it.ownerLabel.isNotBlank() }?.ownerLabel, entries.size) }
+        }
+
+    override suspend fun discardWaiting(eventId: String, ownerUserId: String): Int {
+        // This account's own queue is never discarded from here.
+        if (ownerUserId == owner.currentUserId()) return 0
+        return pendingDao.deleteOwnedBy(eventId, ownerUserId)
+    }
+
+    override suspend fun claimUnknownWaiting(eventId: String): Int {
+        val me = owner.currentUserId() ?: return 0
+        val claimed = pendingDao.reassign(eventId, PendingCheckInEntity.OWNER_UNKNOWN, me, owner.currentUserLabel().orEmpty())
+        if (claimed > 0) syncScheduler.schedule()
+        return claimed
+    }
 
     /**
      * Sends the queue in order, [SYNC_BATCH] at a time (the server takes up to
@@ -335,20 +405,23 @@ class CheckInRepositoryImpl @Inject constructor(
      * already applied are not resent. Every entry carries its idempotency key,
      * so a resent batch never double-counts.
      */
-    override suspend fun syncPending(orgSlug: String, eventId: String): AppResult<SyncCheckInsResultDto> = syncMutex.withLock {
-        syncLocked(orgSlug, eventId)
-    }
+    override suspend fun syncPending(orgSlug: String, eventId: String): AppResult<SyncCheckInsResultDto> =
+        syncMutex.withLock { syncLocked(orgSlug, eventId) }.result
 
-    private suspend fun syncLocked(orgSlug: String, eventId: String): AppResult<SyncCheckInsResultDto> {
-        val userId = owner.currentUserId() ?: return AppResult.Failure(AppError.Unauthenticated())
-        // Never send another account's queue under this one (the guard also deletes it).
-        val pending = pendingDao.forEvent(eventId).filter { it.ownerUserId.isEmpty() || it.ownerUserId == userId }
-        if (pending.isEmpty()) return AppResult.Success(SyncCheckInsResultDto())
+    /** [overAllowance]: the server had no allowance left, so syncing other events now would be refused too. */
+    private class EventSync(val result: AppResult<SyncCheckInsResultDto>, val overAllowance: Boolean = false)
+
+    private suspend fun syncLocked(orgSlug: String, eventId: String): EventSync {
+        val userId = owner.currentUserId() ?: return EventSync(AppResult.Failure(AppError.Unauthenticated()))
+        // Only this account's entries: other accounts' wait for their own sign-in.
+        val pending = pendingDao.forEvent(eventId).filter { it.ownerUserId == userId }
+        if (pending.isEmpty()) return EventSync(AppResult.Success(SyncCheckInsResultDto()))
         val synced = mutableListOf<String>()
         val alreadyCheckedIn = mutableListOf<String>()
         val failed = mutableListOf<SyncFailureDto>()
         val completed = mutableListOf<String>()
         var anyCompletedIds = false
+        var overAllowance = false
         for (batch in pending.chunked(SYNC_BATCH)) {
             val request = SyncCheckInsRequest(
                 batch.map { OfflineCheckInDto(it.rsvpId, it.checkedInAt, it.force, it.clientMutationId, it.day.ifEmpty { null }) },
@@ -359,9 +432,12 @@ class CheckInRepositoryImpl @Inject constructor(
                     if (error is AppError.RateLimited) {
                         syncScheduler.scheduleAfter(retryDelaySeconds(error.retryAfterSeconds))
                         // Earlier batches were applied: report them; the rest stays queued.
-                        if (synced.isNotEmpty() || alreadyCheckedIn.isNotEmpty() || failed.isNotEmpty()) break
+                        if (synced.isNotEmpty() || alreadyCheckedIn.isNotEmpty() || failed.isNotEmpty()) {
+                            overAllowance = true
+                            break
+                        }
                     }
-                    return result
+                    return EventSync(result)
                 }
                 is AppResult.Success -> {
                     val data = result.data
@@ -375,12 +451,13 @@ class CheckInRepositoryImpl @Inject constructor(
                     }
                     if (data.failed.any { isOverAllowance(it.error) }) {
                         syncScheduler.scheduleAfter(RATE_LIMIT_RETRY_SECONDS)
+                        overAllowance = true
                         break
                     }
                 }
             }
         }
-        return AppResult.Success(SyncCheckInsResultDto(synced, alreadyCheckedIn, failed, completed.takeIf { anyCompletedIds }))
+        return EventSync(AppResult.Success(SyncCheckInsResultDto(synced, alreadyCheckedIn, failed, completed.takeIf { anyCompletedIds })), overAllowance)
     }
 
     private suspend fun applyBatch(eventId: String, batch: List<PendingCheckInEntity>, data: SyncCheckInsResultDto) {
@@ -388,10 +465,11 @@ class CheckInRepositoryImpl @Inject constructor(
         if (completedIds != null) {
             if (completedIds.isNotEmpty()) pendingDao.removeByMutationIds(completedIds)
         } else {
-            // An older server (or an event without per-day check-in): settled by rsvp id.
+            // An older server (or an event without per-day check-in): settled by rsvp id,
+            // clearing only the entries this batch sent.
             val done = (data.syncedIds + data.alreadyCheckedInIds).toSet()
-            val ids = batch.filter { it.rsvpId in done }.map { it.rsvpId }.distinct()
-            if (ids.isNotEmpty()) pendingDao.remove(eventId, ids)
+            val ids = batch.filter { it.rsvpId in done }.map { it.clientMutationId }
+            if (ids.isNotEmpty()) pendingDao.removeByMutationIds(ids)
         }
         val sentIds = batch.map { it.clientMutationId }.toSet()
         data.failed.forEach { failure ->
@@ -406,16 +484,23 @@ class CheckInRepositoryImpl @Inject constructor(
         }
     }
 
+    /**
+     * Every event with this account's queued check-ins. Stops for this run as
+     * soon as the server is out of allowance (a 429, or items answered "Too many
+     * check-ins to sync…"): the other events would be refused too, and the
+     * retry after Retry-After picks them up.
+     */
     override suspend fun syncAllPending(): AppResult<Unit> {
-        val byEvent = pendingDao.all().groupBy { it.orgSlug to it.eventId }
+        val userId = owner.currentUserId() ?: return AppResult.Failure(AppError.Unauthenticated())
+        val byEvent = pendingDao.all().filter { it.ownerUserId == userId }.groupBy { it.orgSlug to it.eventId }
         var lastFailure: AppResult.Failure? = null
         for ((orgSlug, eventId) in byEvent.keys) {
-            val result = syncPending(orgSlug, eventId)
-            if (result is AppResult.Failure) {
-                lastFailure = result
-                // Signed out or out of allowance: the other events would get the same answer.
-                if (result.error is AppError.Unauthenticated || result.error is AppError.RateLimited) break
-            }
+            val sync = syncMutex.withLock { syncLocked(orgSlug, eventId) }
+            val result = sync.result
+            if (result is AppResult.Failure) lastFailure = result
+            val stop = sync.overAllowance ||
+                (result is AppResult.Failure && (result.error is AppError.Unauthenticated || result.error is AppError.RateLimited))
+            if (stop) break
         }
         return lastFailure ?: AppResult.Success(Unit)
     }
@@ -447,6 +532,9 @@ class CheckInRepositoryImpl @Inject constructor(
 
         /** The server's sync allowance is per minute. */
         const val RATE_LIMIT_RETRY_SECONDS = 60L
+
+        /** How often an open guest list re-checks today's event day. */
+        private const val DAY_CHECK_MILLIS = 60_000L
 
         /** `OFFLINE_SYNC_RATE_LIMITED` in the server's lib/checkIn.ts. */
         private const val OVER_ALLOWANCE_PREFIX = "Too many check-ins to sync"

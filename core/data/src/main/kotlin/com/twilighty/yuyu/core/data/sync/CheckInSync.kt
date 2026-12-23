@@ -6,6 +6,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -35,11 +36,12 @@ open class CheckInSyncScheduler @Inject constructor(
     /**
      * Sync again after [seconds] (the server's Retry-After): it was out of
      * allowance and the rest of the queue is still waiting. Separate unique
-     * work, so the worker that asks for it is not replaced while it runs; a
-     * later request replaces an earlier one.
+     * work from [schedule]; `APPEND_OR_REPLACE` queues the retry behind a
+     * "later" sync that is running right now (the usual caller), so a running
+     * sync is never cancelled by its own retry.
      */
     open fun scheduleAfter(seconds: Long) {
-        workManager.get().enqueueUniqueWork(LATER_WORK_NAME, ExistingWorkPolicy.REPLACE, request(seconds.coerceAtLeast(1)))
+        workManager.get().enqueueUniqueWork(LATER_WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request(seconds.coerceAtLeast(1)))
     }
 
     private fun request(delaySeconds: Long) = OneTimeWorkRequestBuilder<CheckInSyncWorker>()
@@ -68,16 +70,17 @@ class CheckInSyncWorker @AssistedInject constructor(
         sessionStore.load()
         return when (val result = repository.syncAllPending()) {
             is AppResult.Success -> Result.success()
-            is AppResult.Failure -> outcome(result.error)
+            is AppResult.Failure -> checkInSyncOutcome(result.error)
         }
     }
+}
 
-    private fun outcome(error: AppError): Result = when (error) {
-        is AppError.Network, is AppError.Server -> Result.retry()
-        // The repository already scheduled a retry after the server's Retry-After.
-        is AppError.RateLimited -> Result.success()
-        // Signed out / permission lost: keep the queue for the organiser to see, stop retrying.
-        // Signing in again as the same account schedules a new sync (OfflineCheckInGuard).
-        else -> Result.failure()
-    }
+/** What the background sync does after a failed run. Nothing queued is touched in any case. */
+internal fun checkInSyncOutcome(error: AppError): ListenableWorker.Result = when (error) {
+    is AppError.Network, is AppError.Server -> ListenableWorker.Result.retry()
+    // The repository already scheduled a retry after the server's Retry-After.
+    is AppError.RateLimited -> ListenableWorker.Result.success()
+    // Signed out / permission lost: keep the queue for the organiser to see, stop retrying.
+    // Signing in again as the same account schedules a new sync (OfflineCheckInGuard).
+    else -> ListenableWorker.Result.failure()
 }

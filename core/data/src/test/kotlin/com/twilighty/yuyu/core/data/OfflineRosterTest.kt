@@ -7,10 +7,13 @@ import com.twilighty.yuyu.core.data.crypto.sha256Hex
 import com.twilighty.yuyu.core.data.repository.AuthRepository
 import com.twilighty.yuyu.core.data.repository.CheckInRepositoryImpl
 import com.twilighty.yuyu.core.data.repository.OfflineCodeMatch
+import com.twilighty.yuyu.core.data.repository.SessionState
+import com.twilighty.yuyu.core.data.repository.WaitingCheckIns
 import com.twilighty.yuyu.core.data.sync.CheckInSyncScheduler
 import com.twilighty.yuyu.core.data.sync.OfflineCheckInGuard
 import com.twilighty.yuyu.core.data.sync.OfflineCheckInOwner
 import com.twilighty.yuyu.core.database.YuyuDatabase
+import com.twilighty.yuyu.core.database.entity.PendingCheckInEntity
 import com.twilighty.yuyu.core.network.NetworkJson
 import com.twilighty.yuyu.core.network.api.YuyuMobileApi
 import com.twilighty.yuyu.core.network.model.ApiEnvelope
@@ -20,7 +23,13 @@ import com.twilighty.yuyu.core.network.model.SyncCheckInsResultDto
 import java.lang.reflect.Proxy
 import java.time.Instant
 import javax.inject.Provider
-import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceUntilIdle
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -84,7 +93,7 @@ class OfflineRosterTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), YuyuDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repository = CheckInRepositoryImpl(api, db.rosterDao(), db.pendingCheckInDao(), scheduler, OfflineCheckInOwner.of { userId })
+        repository = CheckInRepositoryImpl(api, db.rosterDao(), db.pendingCheckInDao(), scheduler, OfflineCheckInOwner.of("ada@example.test") { userId })
     }
 
     @After
@@ -196,10 +205,11 @@ class OfflineRosterTest {
     }
 
     @Test
-    fun theGuardClearsRostersOnSignOutAndAnotherAccountsDataOnSignIn() = runTest {
-        rosterJson = roster(listOf(row("r1", ""","ticketTokenHash":"${sha256Hex(ticket)}"""")))
+    fun anotherAccountSigningInNeverLosesOrSendsTheFirstAccountsCheckIns() = runTest {
+        rosterJson = roster(listOf(row("r1", ""","ticketTokenHash":"${sha256Hex(ticket)}""""), row("r2", ""","ticketTokenHash":"${sha256Hex("tk2222222222")}"""")))
         repository.downloadRoster("org", "ev1")
         repository.recordOfflineCheckIn("org", "ev1", "r1", force = false)
+        assertEquals("ada@example.test", db.pendingCheckInDao().all().single().ownerLabel)
         val guard = guard(this)
 
         // The session ended without an explicit sign-out: the guest list goes, the queue stays.
@@ -207,29 +217,94 @@ class OfflineRosterTest {
         assertEquals(0, db.rosterDao().count("ev1"))
         assertEquals(1, db.pendingCheckInDao().forEvent("ev1").size)
 
-        // The same person signs back in: their queue is kept and a sync is scheduled.
-        scheduled.clear()
-        guard.onAccount(OfflineCheckInGuard.Account.User("u1"))
-        assertEquals(1, db.pendingCheckInDao().forEvent("ev1").size)
-        assertEquals(listOf("now"), scheduled)
-
-        // Someone else signs in: u1's guest list and queue are deleted, never sent as u2.
+        // Someone else signs in: u1's queued check-in is kept, shown as waiting for u1, and never sent as u2.
+        userId = "u2"
+        guard.onAccount(OfflineCheckInGuard.Account.User("u2", "grace@example.test"))
+        assertEquals(1, db.pendingCheckInDao().all().size)
+        assertTrue(repository.observePending("ev1").first().isEmpty())
+        assertEquals(listOf(WaitingCheckIns("u1", "ada@example.test", 1)), repository.observeWaitingForOtherAccounts("ev1").first())
         repository.downloadRoster("org", "ev1")
-        guard.onAccount(OfflineCheckInGuard.Account.User("u2"))
-        assertEquals(0, db.rosterDao().count("ev1"))
+        repository.recordOfflineCheckIn("org", "ev1", "r2", force = false)
+        repository.syncAllPending()
+        assertEquals(listOf(listOf("r2")), syncRequests.map { r -> r.checkIns.map { it.rsvpId } })
+        // u2 can't discard u1's entries by accident from their own queue, only on an explicit request.
+        assertEquals(0, repository.discardWaiting("ev1", "u2"))
+        assertEquals(1, db.pendingCheckInDao().all().size)
+
+        // u1 signs back in: their entry is theirs again and syncs.
+        userId = "u1"
+        scheduled.clear()
+        guard.onAccount(OfflineCheckInGuard.Account.User("u1", "ada@example.test"))
+        assertEquals(listOf("now"), scheduled)
+        repository.syncAllPending()
+        assertEquals(listOf("r1"), syncRequests.last().checkIns.map { it.rsvpId })
         assertTrue(db.pendingCheckInDao().all().isEmpty())
     }
 
     @Test
-    fun queuedRowsFromBeforeOwnersWereRecordedAreAdoptedBySignIn() = runTest {
-        db.pendingCheckInDao().enqueue(
-            com.twilighty.yuyu.core.database.entity.PendingCheckInEntity(
-                orgSlug = "org", eventId = "ev1", rsvpId = "r9", checkedInAt = "2027-03-06T10:00:00Z", force = false,
-                createdAt = 1, clientMutationId = "legacy-0001",
-            ),
-        )
-        guard(this).onAccount(OfflineCheckInGuard.Account.User("u1"))
+    fun discardingAnotherAccountsCheckInsTakesAnExplicitRequest() = runTest {
+        repository.recordOfflineCheckIn("org", "ev1", "r1", force = false)
+        userId = "u2"
+        assertEquals(1, repository.observeWaitingForOtherAccounts("ev1").first().single().count)
+        assertEquals(1, repository.discardWaiting("ev1", "u1"))
+        assertTrue(db.pendingCheckInDao().all().isEmpty())
+    }
+
+    private suspend fun enqueuePreUpgrade() = db.pendingCheckInDao().enqueue(
+        PendingCheckInEntity(
+            orgSlug = "org", eventId = "ev1", rsvpId = "r9", checkedInAt = "2027-03-06T10:00:00Z", force = false,
+            createdAt = 1, clientMutationId = "legacy-0001", ownerUserId = PendingCheckInEntity.OWNER_PRE_UPGRADE,
+        ),
+    )
+
+    @Test
+    fun preUpgradeCheckInsBelongToTheSessionThatSurvivedTheUpgrade() = runTest {
+        enqueuePreUpgrade()
+        val guard = guard(this)
+        guard.onAccount(OfflineCheckInGuard.Account.Unknown)
+        guard.onAccount(OfflineCheckInGuard.Account.User("u1", "ada@example.test"))
         assertEquals("u1", db.pendingCheckInDao().all().single().ownerUserId)
+    }
+
+    @Test
+    fun preUpgradeCheckInsWithNoSurvivingSessionWaitForAnExplicitChoice() = runTest {
+        enqueuePreUpgrade()
+        val guard = guard(this)
+        // Nobody was signed in after the upgrade; then someone signs in.
+        guard.onAccount(OfflineCheckInGuard.Account.None)
+        guard.onAccount(OfflineCheckInGuard.Account.User("u1", "ada@example.test"))
+        val row = db.pendingCheckInDao().all().single()
+        assertEquals(PendingCheckInEntity.OWNER_UNKNOWN, row.ownerUserId)
+        repository.syncAllPending()
+        assertTrue("never sent without a choice", syncRequests.isEmpty())
+        assertTrue(repository.observeWaitingForOtherAccounts("ev1").first().single().unknownAccount)
+
+        // The person chooses to send them as their own.
+        assertEquals(1, repository.claimUnknownWaiting("ev1"))
+        repository.syncAllPending()
+        assertEquals(listOf("r9"), syncRequests.single().checkIns.map { it.rsvpId })
+    }
+
+    @Test
+    fun theGuardIgnoresTheLoadingStateAndClearsGuestListsWhenSignedOut() = runTest {
+        rosterJson = roster(listOf(row("r1", ""","ticketTokenHash":"${sha256Hex(ticket)}"""")))
+        repository.downloadRoster("org", "ev1")
+        val state = MutableStateFlow<SessionState>(SessionState.Loading)
+        val guard = guard(backgroundScope, state)
+        guard.start()
+        advanceUntilIdle()
+        assertEquals("loading leaves the list alone", 1, db.rosterDao().count("ev1"))
+        state.value = SessionState.SignedOut("https://yuyu.example/".toHttpUrl())
+        // Room runs its queries on its own threads: let the guard's collector finish.
+        var cleared = false
+        repeat(100) {
+            if (!cleared) {
+                advanceUntilIdle()
+                cleared = db.rosterDao().count("ev1") == 0
+                if (!cleared) Thread.sleep(20)
+            }
+        }
+        assertTrue(cleared)
     }
 
     @Test
@@ -240,9 +315,9 @@ class OfflineRosterTest {
         assertEquals(0, db.rosterDao().count("ev1"))
     }
 
-    private fun guard(scope: TestScope) = OfflineCheckInGuard(
+    private fun guard(scope: CoroutineScope, state: Flow<SessionState> = flowOf(SessionState.Loading)) = OfflineCheckInGuard(
         Proxy.newProxyInstance(AuthRepository::class.java.classLoader, arrayOf(AuthRepository::class.java)) { _, method, _ ->
-            error("Unexpected auth call: ${method.name}")
+            if (method.name == "getSessionState") state else error("Unexpected auth call: ${method.name}")
         } as AuthRepository,
         db.rosterDao(),
         db.pendingCheckInDao(),

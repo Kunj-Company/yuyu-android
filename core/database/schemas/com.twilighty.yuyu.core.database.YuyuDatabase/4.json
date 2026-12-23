@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 4,
-    "identityHash": "16e4f88add3c590bd7eb98c29af28b67",
+    "identityHash": "bdecdb8fc085d33acaa0c3c42a87a329",
     "entities": [
       {
         "tableName": "cached_tickets",
@@ -284,7 +284,7 @@
       },
       {
         "tableName": "pending_check_ins",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `orgSlug` TEXT NOT NULL, `eventId` TEXT NOT NULL, `rsvpId` TEXT NOT NULL, `checkedInAt` TEXT NOT NULL, `force` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `clientMutationId` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `lastError` TEXT, `day` TEXT NOT NULL DEFAULT '', `ownerUserId` TEXT NOT NULL DEFAULT '')",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `orgSlug` TEXT NOT NULL, `eventId` TEXT NOT NULL, `rsvpId` TEXT NOT NULL, `checkedInAt` TEXT NOT NULL, `force` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `clientMutationId` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `lastError` TEXT, `day` TEXT NOT NULL DEFAULT '', `ownerUserId` TEXT NOT NULL DEFAULT '', `ownerLabel` TEXT NOT NULL DEFAULT '')",
         "fields": [
           {
             "fieldPath": "id",
@@ -355,6 +355,13 @@
           {
             "fieldPath": "ownerUserId",
             "columnName": "ownerUserId",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "ownerLabel",
+            "columnName": "ownerLabel",
             "affinity": "TEXT",
             "notNull": true,
             "defaultValue": "''"
@@ -530,7 +537,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '16e4f88add3c590bd7eb98c29af28b67')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'bdecdb8fc085d33acaa0c3c42a87a329')"
     ]
   }
 }

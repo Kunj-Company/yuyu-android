@@ -47,7 +47,9 @@ data class PendingItem(
  *
  * Per-day events (contract 1.1.0) are matched per entry by `clientMutationId`
  * (`completedMutationIds`, `failed[].clientMutationId`), because one guest can
- * be queued once per day; older answers are matched by rsvp id. Entries the
+ * be queued once per day; older answers are matched by rsvp id. The server's
+ * id lists don't say which day of a guest was new and which was already in,
+ * only how many of each, so those labels are assigned by count. Entries the
  * server had no allowance left for are still waiting, not failures.
  */
 object SyncReportMapper {
@@ -58,6 +60,9 @@ object SyncReportMapper {
     ): SyncReport {
         val synced = result.syncedIds.toSet()
         val already = result.alreadyCheckedInIds.toSet()
+        // Per-day answers list a guest once per settled day, in either list, and don't say
+        // which day was which. Hand out each guest's "synced" answers first, then "already".
+        val syncedLeft = result.syncedIds.groupingBy { it }.eachCount().toMutableMap()
         val completed = result.completedMutationIds?.toSet()
         val failuresByMutation = result.failed.filter { it.clientMutationId != null }.associate { it.clientMutationId to it.error }
         val failuresByRsvp = result.failed.filter { it.clientMutationId == null }.associate { it.rsvpId to it.error }
@@ -66,6 +71,15 @@ object SyncReportMapper {
             val failure = failuresByMutation[item.clientMutationId] ?: failuresByRsvp[item.rsvpId]
             val settled = if (completed != null) item.clientMutationId in completed else item.rsvpId in synced || item.rsvpId in already
             val outcome = when {
+                settled && completed != null -> {
+                    val left = syncedLeft[item.rsvpId] ?: 0
+                    if (left > 0) {
+                        syncedLeft[item.rsvpId] = left - 1
+                        SyncOutcome.Synced
+                    } else {
+                        SyncOutcome.AlreadyCheckedIn
+                    }
+                }
                 settled && item.rsvpId in synced -> SyncOutcome.Synced
                 settled -> SyncOutcome.AlreadyCheckedIn
                 failure != null && CheckInRepositoryImpl.isOverAllowance(failure) -> SyncOutcome.StillQueued

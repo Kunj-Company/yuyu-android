@@ -61,11 +61,18 @@ class CheckInSyncBatchingTest {
             val i = rows.indexOfFirst { it.clientMutationId == mutationId }
             if (i >= 0) rows[i] = rows[i].copy(attempts = rows[i].attempts + 1, lastError = error)
         }
-        override suspend fun deleteNotOwnedBy(userId: String) {
-            rows.removeAll { it.ownerUserId.isNotEmpty() && it.ownerUserId != userId }
+        override suspend fun resolvePreUpgrade(ownerUserId: String, ownerLabel: String) {
+            rows.replaceAll { if (it.ownerUserId == PendingCheckInEntity.OWNER_PRE_UPGRADE) it.copy(ownerUserId = ownerUserId, ownerLabel = ownerLabel) else it }
         }
-        override suspend fun adoptUnowned(userId: String) {
-            rows.replaceAll { if (it.ownerUserId.isEmpty()) it.copy(ownerUserId = userId) else it }
+        override suspend fun reassign(eventId: String, fromOwner: String, toOwner: String, toLabel: String): Int {
+            var n = 0
+            rows.replaceAll { if (it.eventId == eventId && it.ownerUserId == fromOwner) it.copy(ownerUserId = toOwner, ownerLabel = toLabel).also { n++ } else it }
+            return n
+        }
+        override suspend fun deleteOwnedBy(eventId: String, ownerUserId: String): Int {
+            val before = rows.size
+            rows.removeAll { it.eventId == eventId && it.ownerUserId == ownerUserId }
+            return before - rows.size
         }
     }
 
@@ -175,7 +182,8 @@ class CheckInSyncBatchingTest {
             checkedInAt = "2026-10-21T10:00:00Z",
             force = false,
             createdAt = i.toLong(),
-            clientMutationId = "mutation-$i",
+            clientMutationId = if (eventId == "ev1") "mutation-$i" else "$eventId-mutation-$i",
+            ownerUserId = "u1",
         )
     }
 
@@ -292,7 +300,7 @@ class CheckInSyncBatchingTest {
         // r1 queued for two days; r14 fails (divisible by 7) on one day.
         fun entry(rsvp: String, day: String, at: Long) = PendingCheckInEntity(
             orgSlug = "org", eventId = "ev1", rsvpId = rsvp, checkedInAt = "2027-03-0${day.last()}T10:00:00Z", force = false,
-            createdAt = at, clientMutationId = "m-$rsvp-$day", day = "2027-03-0${day.last()}",
+            createdAt = at, clientMutationId = "m-$rsvp-$day", day = "2027-03-0${day.last()}", ownerUserId = "u1",
         )
         val dao = InMemoryPendingDao(listOf(entry("r1", "d6", 1), entry("r1", "d7", 2), entry("r14", "d6", 3)))
         val server = FakeServer().apply { perDay = true }
@@ -309,22 +317,39 @@ class CheckInSyncBatchingTest {
 
     @Test
     fun anotherAccountsQueueIsNeverSent() = runTest {
-        val mine = queue(2).map { it.copy(ownerUserId = "u1") }
-        val legacy = queue(1).map { it.copy(rsvpId = "r3", clientMutationId = "mutation-3", createdAt = 3) }
+        val mine = queue(2)
+        val unknown = queue(1).map { it.copy(rsvpId = "r3", clientMutationId = "mutation-3", createdAt = 3, ownerUserId = PendingCheckInEntity.OWNER_UNKNOWN) }
         val theirs = queue(1).map { it.copy(rsvpId = "r4", clientMutationId = "mutation-4", ownerUserId = "u2", createdAt = 4) }
-        val dao = InMemoryPendingDao(mine + legacy + theirs)
+        val dao = InMemoryPendingDao(mine + unknown + theirs)
         val server = FakeServer()
 
         repository(server, dao).syncPending("org", "ev1")
+        repository(server, dao).syncAllPending()
 
-        assertEquals(listOf("r1", "r2", "r3"), server.requests.single().checkIns.map { it.rsvpId })
+        // Only u1's own entries go up; the unknown account's and u2's stay, untouched.
+        assertEquals(listOf("r1", "r2"), server.requests.single().checkIns.map { it.rsvpId })
+        assertEquals(listOf("r3", "r4"), dao.forEvent("ev1").map { it.rsvpId })
 
         // Signed out: nothing is sent and nothing is dropped.
         server.requests.clear()
         val signedOut = CheckInRepositoryImpl(server.api, unusedRosterDao, dao, scheduler, OfflineCheckInOwner.of { null })
         assertTrue((signedOut.syncPending("org", "ev1") as AppResult.Failure).error is AppError.Unauthenticated)
         assertTrue(server.requests.isEmpty())
-        assertEquals(listOf("r4"), dao.forEvent("ev1").map { it.rsvpId })
+        assertEquals(listOf("r3", "r4"), dao.forEvent("ev1").map { it.rsvpId })
+    }
+
+    @Test
+    fun runningOutOfAllowanceStopsTheWholeRunAcrossEvents() = runTest {
+        val dao = InMemoryPendingDao(queue(150) + queue(20, eventId = "ev2").map { it.copy(createdAt = it.createdAt + 1_000) })
+        val server = FakeServer().apply { allowance = 50 }
+
+        val result = repository(server, dao).syncAllPending()
+
+        // ev1's second batch was refused for allowance: ev2 is not tried in this run.
+        assertTrue(result is AppResult.Success)
+        assertEquals(1, server.requests.size)
+        assertEquals(20, dao.forEvent("ev2").size)
+        assertEquals(listOf(CheckInRepositoryImpl.RATE_LIMIT_RETRY_SECONDS), scheduler.later)
     }
 
     private companion object {

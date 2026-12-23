@@ -46,13 +46,21 @@ interface PendingCheckInDao {
     @Query("UPDATE pending_check_ins SET attempts = attempts + 1, lastError = :error WHERE clientMutationId = :mutationId")
     suspend fun markFailedByMutationId(mutationId: String, error: String?)
 
-    /** Another account signed in: its predecessor's queue is never sent under the new account. */
-    @Query("DELETE FROM pending_check_ins WHERE ownerUserId != '' AND ownerUserId != :userId")
-    suspend fun deleteNotOwnedBy(userId: String)
+    /**
+     * Gives rows from before the upgrade ([PendingCheckInEntity.OWNER_PRE_UPGRADE])
+     * their owner: the account still signed in from before, or
+     * [PendingCheckInEntity.OWNER_UNKNOWN] when nobody is.
+     */
+    @Query("UPDATE pending_check_ins SET ownerUserId = :ownerUserId, ownerLabel = :ownerLabel WHERE ownerUserId = '${PendingCheckInEntity.OWNER_PRE_UPGRADE}'")
+    suspend fun resolvePreUpgrade(ownerUserId: String, ownerLabel: String)
 
-    /** Rows queued before owners were recorded belong to the account that is signed in. */
-    @Query("UPDATE pending_check_ins SET ownerUserId = :userId WHERE ownerUserId = ''")
-    suspend fun adoptUnowned(userId: String)
+    /** Hands one event's entries of [fromOwner] to [toOwner] (an explicit choice in the app). */
+    @Query("UPDATE pending_check_ins SET ownerUserId = :toOwner, ownerLabel = :toLabel WHERE eventId = :eventId AND ownerUserId = :fromOwner")
+    suspend fun reassign(eventId: String, fromOwner: String, toOwner: String, toLabel: String): Int
+
+    /** Discards one event's entries of [ownerUserId] (only after the person confirmed it). */
+    @Query("DELETE FROM pending_check_ins WHERE eventId = :eventId AND ownerUserId = :ownerUserId")
+    suspend fun deleteOwnedBy(eventId: String, ownerUserId: String): Int
 
     @Query("DELETE FROM pending_check_ins")
     suspend fun clear()

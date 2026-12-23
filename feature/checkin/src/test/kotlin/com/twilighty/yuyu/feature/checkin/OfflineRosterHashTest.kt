@@ -184,10 +184,17 @@ private class FakePendingDao : PendingCheckInDao {
     override suspend fun markFailedByMutationId(mutationId: String, error: String?) {
         rows.value = rows.value.map { if (it.clientMutationId == mutationId) it.copy(attempts = it.attempts + 1, lastError = error) else it }
     }
-    override suspend fun deleteNotOwnedBy(userId: String) {
-        rows.value = rows.value.filterNot { it.ownerUserId.isNotEmpty() && it.ownerUserId != userId }
+    override suspend fun resolvePreUpgrade(ownerUserId: String, ownerLabel: String) {
+        rows.value = rows.value.map { if (it.ownerUserId == PendingCheckInEntity.OWNER_PRE_UPGRADE) it.copy(ownerUserId = ownerUserId, ownerLabel = ownerLabel) else it }
     }
-    override suspend fun adoptUnowned(userId: String) {
-        rows.value = rows.value.map { if (it.ownerUserId.isEmpty()) it.copy(ownerUserId = userId) else it }
+    override suspend fun reassign(eventId: String, fromOwner: String, toOwner: String, toLabel: String): Int {
+        val matching = rows.value.count { it.eventId == eventId && it.ownerUserId == fromOwner }
+        rows.value = rows.value.map { if (it.eventId == eventId && it.ownerUserId == fromOwner) it.copy(ownerUserId = toOwner, ownerLabel = toLabel) else it }
+        return matching
+    }
+    override suspend fun deleteOwnedBy(eventId: String, ownerUserId: String): Int {
+        val before = rows.value.size
+        rows.value = rows.value.filterNot { it.eventId == eventId && it.ownerUserId == ownerUserId }
+        return before - rows.value.size
     }
 }

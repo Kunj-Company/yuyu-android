@@ -88,7 +88,7 @@ class OfflineCheckInDaoTest {
     }
 
     @Test
-    fun anotherAccountsRosterAndQueueAreDeletedAndUnownedRowsAdopted() = runTest {
+    fun anotherAccountsRosterIsDeletedAndQueueOwnersAreKeptOrChangedOnRequest() = runTest {
         val roster = db.rosterDao()
         fun meta(eventId: String, owner: String) = RosterMetaEntity(
             eventId = eventId, orgSlug = "org", ownerUserId = owner, generatedAt = "2030-01-02T00:00:00Z", isGrouped = false,
@@ -109,10 +109,12 @@ class OfflineCheckInDaoTest {
         )
         queue.enqueue(pending("r1", "u1"))
         queue.enqueue(pending("r2", "u2"))
-        queue.enqueue(pending("r3", ""))
-        queue.deleteNotOwnedBy("u1")
-        queue.adoptUnowned("u1")
-        assertEquals(listOf("r1" to "u1", "r3" to "u1"), queue.all().map { it.rsvpId to it.ownerUserId })
+        queue.enqueue(pending("r3", PendingCheckInEntity.OWNER_PRE_UPGRADE))
+        queue.resolvePreUpgrade(PendingCheckInEntity.OWNER_UNKNOWN, "")
+        assertEquals(1, queue.reassign("e1", PendingCheckInEntity.OWNER_UNKNOWN, "u1", "ada@example.test"))
+        assertEquals(listOf("r1" to "u1", "r2" to "u2", "r3" to "u1"), queue.all().map { it.rsvpId to it.ownerUserId })
+        assertEquals(1, queue.deleteOwnedBy("e1", "u2"))
+        assertEquals(listOf("r1", "r3"), queue.all().map { it.rsvpId })
 
         roster.clearAll()
         assertEquals(0, roster.count("e1"))
