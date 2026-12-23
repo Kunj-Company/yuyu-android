@@ -80,7 +80,8 @@ class TicketLiveWatcher @Inject constructor(private val repository: PublicEvents
                     useStream = false
                 }
             } else {
-                when (val status = repository.ticketStatus(token)) {
+                val status = repository.ticketStatus(token)
+                when (status) {
                     is AppResult.Success -> {
                         if (status.data.checkedIn) {
                             emit(LiveUpdate.CheckedIn(status.data.checkedInAt, live = sawNotCheckedIn))
