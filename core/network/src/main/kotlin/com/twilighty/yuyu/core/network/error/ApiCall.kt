@@ -49,4 +49,8 @@ internal suspend fun <T> guard(block: suspend () -> AppResult<T>): AppResult<T> 
     AppResult.Failure(AppError.Unknown("The server sent a response this app doesn't understand. Is it a Yuyu server?"))
 } catch (e: IllegalArgumentException) {
     AppResult.Failure(AppError.Unknown())
+} catch (e: RuntimeException) {
+    // Anything else unexpected (e.g. Retrofit's "body was null" for a 204, a bad cast in a
+    // converter) becomes a failure the screen can show, never a crash in viewModelScope.
+    AppResult.Failure(AppError.Unknown())
 }

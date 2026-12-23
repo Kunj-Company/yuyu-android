@@ -12,6 +12,8 @@ import com.twilighty.yuyu.core.network.auth.TokenAuthenticator
 import com.twilighty.yuyu.core.network.interceptor.AuthInterceptor
 import com.twilighty.yuyu.core.network.interceptor.BaseUrlInterceptor
 import com.twilighty.yuyu.core.network.interceptor.RedactingLogger
+import com.twilighty.yuyu.core.network.interceptor.RetryInterceptor
+import com.twilighty.yuyu.core.network.interceptor.UncheckedExceptionInterceptor
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -49,6 +51,10 @@ object NetworkModule {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            // A call that can't finish in this time fails as "offline" rather than hanging a spinner.
+            .callTimeout(90, TimeUnit.SECONDS)
+            .addInterceptor(UncheckedExceptionInterceptor())
+            .addInterceptor(RetryInterceptor())
             .addInterceptor(baseUrlInterceptor)
             .apply { if (BuildConfig.DEBUG) addInterceptor(RedactingLogger.interceptor()) }
             .build()
@@ -62,10 +68,12 @@ object NetworkModule {
         authInterceptor: AuthInterceptor,
         authenticator: TokenAuthenticator,
     ): OkHttpClient {
-        // Rebuild interceptor order: base URL → auth → (debug) logging.
+        // Rebuild interceptor order: crash guard → retry → base URL → auth → (debug) logging.
         val builder = bare.newBuilder().cache(cache).authenticator(authenticator)
         builder.interceptors().clear()
-        bare.interceptors.filterIsInstance<BaseUrlInterceptor>().forEach { builder.addInterceptor(it) }
+        bare.interceptors
+            .filter { it is UncheckedExceptionInterceptor || it is RetryInterceptor || it is BaseUrlInterceptor }
+            .forEach { builder.addInterceptor(it) }
         builder.addInterceptor(authInterceptor)
         if (BuildConfig.DEBUG) builder.addInterceptor(RedactingLogger.interceptor())
         return builder.build()
@@ -75,7 +83,7 @@ object NetworkModule {
     @Singleton
     @StreamingClient
     fun providesStreamingClient(@AuthedClient client: OkHttpClient): OkHttpClient =
-        client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).cache(null).build()
+        client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).callTimeout(0, TimeUnit.MILLISECONDS).cache(null).build()
 
     @Provides
     @Singleton
