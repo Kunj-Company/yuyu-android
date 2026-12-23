@@ -59,20 +59,18 @@ class FixtureContractTest {
         "schedule.json" to ApiEnvelope.serializer(OrgScheduleDto.serializer()),
         "registrations.json" to ApiEnvelope.serializer(RegistrationsDto.serializer()),
         "session.json" to ApiEnvelope.serializer(SessionDto.serializer()),
-    )
-
-    /**
-     * Check-in fixtures with fields the check-in screens don't model yet (team
-     * name, per-day check-in 1.1.0, main-entry note 1.2.0). Move each to
-     * [serializers] once its DTO carries every field.
-     */
-    private val lenient: Map<String, KSerializer<*>> = mapOf(
         "check-in-preview.json" to ApiEnvelope.serializer(CheckInPreviewDto.serializer()),
         "check-in-daily.json" to ApiEnvelope.serializer(CheckInResultDto.serializer()),
         "check-in-main-entry-note.json" to ApiEnvelope.serializer(CheckInResultDto.serializer()),
         "check-in-stats-daily.json" to ApiEnvelope.serializer(CheckInStatsDto.serializer()),
         "lookup-daily.json" to ApiEnvelope.serializer(LookupRowsDto.serializer()),
     )
+
+    /**
+     * Fixtures with fields the app doesn't model yet (none at the moment).
+     * Move each to [serializers] once its DTO carries every field.
+     */
+    private val lenient: Map<String, KSerializer<*>> = emptyMap()
 
     /** Teams and judging: no screens in the app yet. */
     private val unused = setOf(
@@ -201,5 +199,21 @@ class FixtureContractTest {
         val preview = NetworkJson.decodeFromString(ApiEnvelope.serializer(CheckInPreviewDto.serializer()), read("check-in-preview.json")).data!!
         assertFalse(preview.gate.ok)
         assertTrue(preview.gate.needsForce)
+    }
+
+    @Test
+    fun perDayAndMainEntryFieldsDecode() {
+        val daily = strict.decodeFromString(ApiEnvelope.serializer(CheckInResultDto.serializer()), read("check-in-daily.json")).data!!
+        assertEquals("2031-03-07", daily.checkInDay?.date)
+        assertEquals("Day 2 · Fri 7 Mar", daily.checkInDay?.label)
+        assertEquals("2031-03-06T04:05:00.000Z", daily.firstCheckedInAt)
+        val note = strict.decodeFromString(ApiEnvelope.serializer(CheckInResultDto.serializer()), read("check-in-main-entry-note.json")).data!!
+        assertTrue(note.notAtMainEntryToday)
+        assertFalse(daily.notAtMainEntryToday)
+        val stats = strict.decodeFromString(ApiEnvelope.serializer(CheckInStatsDto.serializer()), read("check-in-stats-daily.json")).data!!
+        assertEquals(98, stats.checkedInAnyDay)
+        assertEquals(listOf(87, 41), stats.days.map { it.checkedIn })
+        val preview = strict.decodeFromString(ApiEnvelope.serializer(CheckInPreviewDto.serializer()), read("check-in-preview.json")).data!!
+        assertEquals("Byte Club", preview.teamName)
     }
 }

@@ -25,6 +25,8 @@ internal fun CheckInPreviewDto.toPreview() = GuestPreview(
     checkInDetails = checkInDetails,
     registrationDetails = registrationDetails,
     gate = gate.toGate(),
+    dayLabel = checkInDay?.label?.takeIf { it.isNotBlank() },
+    notAtMainEntryToday = notAtMainEntryToday,
 )
 
 internal fun CheckInResultDto.toPreview() = GuestPreview(
@@ -36,6 +38,8 @@ internal fun CheckInResultDto.toPreview() = GuestPreview(
     checkedInAt = checkedInAt,
     checkInDetails = checkInDetails,
     registrationDetails = registrationDetails,
+    dayLabel = checkInDay?.label?.takeIf { it.isNotBlank() },
+    notAtMainEntryToday = notAtMainEntryToday,
 )
 
 internal fun StationCheckInDto.toPreview() = GuestPreview(

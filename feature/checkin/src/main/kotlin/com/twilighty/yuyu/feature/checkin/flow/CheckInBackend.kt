@@ -31,6 +31,9 @@ sealed interface OfflineMatch {
     data class Found(val guest: GuestPreview) : OfflineMatch
     data object NotInRoster : OfflineMatch
     data object NoRoster : OfflineMatch
+
+    /** An event-group pass the saved list doesn't have, at a grouped event: only the server can decide. */
+    data object PassNeedsConnection : OfflineMatch
 }
 
 /** The offline roster and queue (organiser scanner only; the station is online-only). */

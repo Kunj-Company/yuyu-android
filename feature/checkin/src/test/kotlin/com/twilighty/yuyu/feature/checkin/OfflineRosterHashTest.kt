@@ -4,9 +4,11 @@ import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.data.crypto.sha256Hex
 import com.twilighty.yuyu.core.data.repository.CheckInRepositoryImpl
 import com.twilighty.yuyu.core.data.sync.CheckInSyncScheduler
+import com.twilighty.yuyu.core.data.sync.OfflineCheckInOwner
 import com.twilighty.yuyu.core.database.dao.PendingCheckInDao
 import com.twilighty.yuyu.core.database.dao.RosterDao
 import com.twilighty.yuyu.core.database.entity.PendingCheckInEntity
+import com.twilighty.yuyu.core.database.entity.RosterMetaEntity
 import com.twilighty.yuyu.core.database.entity.RosterRowEntity
 import com.twilighty.yuyu.core.network.NetworkJson
 import com.twilighty.yuyu.core.network.api.YuyuMobileApi
@@ -52,7 +54,7 @@ class OfflineRosterHashTest {
             .addConverterFactory(NetworkJson.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(YuyuMobileApi::class.java)
-        repository = CheckInRepositoryImpl(api, rosterDao, pendingDao, CheckInSyncScheduler { error("WorkManager is not used here") })
+        repository = CheckInRepositoryImpl(api, rosterDao, pendingDao, CheckInSyncScheduler { error("WorkManager is not used here") }, OfflineCheckInOwner.of { "u1" })
         server.enqueue(
             MockResponse.Builder().code(200).body(
                 """
@@ -126,6 +128,29 @@ private class FakeRosterDao : RosterDao {
     override suspend fun clear() {
         rows.value = emptyList()
     }
+    val meta = mutableMapOf<String, RosterMetaEntity>()
+    override suspend fun findByPassHash(eventId: String, passHash: String) =
+        rows.value.firstOrNull { it.eventId == eventId && it.passScanCodeSha256 == passHash }
+    override suspend fun markDayCheckIns(eventId: String, rsvpId: String, dayCheckInsJson: String?, checkedInAt: String?) {
+        rows.value = rows.value.map {
+            if (it.eventId == eventId && it.rsvpId == rsvpId) it.copy(dayCheckInsJson = dayCheckInsJson, checkedInAt = checkedInAt) else it
+        }
+    }
+    override suspend fun meta(eventId: String) = meta[eventId]
+    override suspend fun upsertMeta(meta: RosterMetaEntity) {
+        this.meta[meta.eventId] = meta
+    }
+    override suspend fun deleteMetaForEvent(eventId: String) {
+        meta.remove(eventId)
+    }
+    override suspend fun clearMeta() = meta.clear()
+    override suspend fun deleteRowsNotOwnedBy(userId: String) {
+        val others = meta.values.filter { it.ownerUserId != userId }.map { it.eventId }.toSet()
+        rows.value = rows.value.filterNot { it.eventId in others }
+    }
+    override suspend fun deleteMetaNotOwnedBy(userId: String) {
+        meta.values.removeAll { it.ownerUserId != userId }
+    }
 }
 
 private class FakePendingDao : PendingCheckInDao {
@@ -135,7 +160,7 @@ private class FakePendingDao : PendingCheckInDao {
     override suspend fun all() = rows.value
     override suspend fun forEvent(eventId: String) = rows.value.filter { it.eventId == eventId }
     override suspend fun enqueue(checkIn: PendingCheckInEntity): Long {
-        if (rows.value.any { it.eventId == checkIn.eventId && it.rsvpId == checkIn.rsvpId }) return -1
+        if (rows.value.any { it.eventId == checkIn.eventId && it.rsvpId == checkIn.rsvpId && it.day == checkIn.day }) return -1
         rows.value = rows.value + checkIn
         return rows.value.size.toLong()
     }
@@ -147,5 +172,29 @@ private class FakePendingDao : PendingCheckInDao {
     }
     override suspend fun clear() {
         rows.value = emptyList()
+    }
+    override suspend fun removeByMutationIds(mutationIds: List<String>) {
+        rows.value = rows.value.filterNot { it.clientMutationId in mutationIds }
+    }
+    override suspend fun removeOne(eventId: String, rsvpId: String, day: String): Int {
+        val before = rows.value.size
+        rows.value = rows.value.filterNot { it.eventId == eventId && it.rsvpId == rsvpId && it.day == day }
+        return before - rows.value.size
+    }
+    override suspend fun markFailedByMutationId(mutationId: String, error: String?) {
+        rows.value = rows.value.map { if (it.clientMutationId == mutationId) it.copy(attempts = it.attempts + 1, lastError = error) else it }
+    }
+    override suspend fun resolvePreUpgrade(ownerUserId: String, ownerLabel: String) {
+        rows.value = rows.value.map { if (it.ownerUserId == PendingCheckInEntity.OWNER_PRE_UPGRADE) it.copy(ownerUserId = ownerUserId, ownerLabel = ownerLabel) else it }
+    }
+    override suspend fun reassign(eventId: String, fromOwner: String, toOwner: String, toLabel: String): Int {
+        val matching = rows.value.count { it.eventId == eventId && it.ownerUserId == fromOwner }
+        rows.value = rows.value.map { if (it.eventId == eventId && it.ownerUserId == fromOwner) it.copy(ownerUserId = toOwner, ownerLabel = toLabel) else it }
+        return matching
+    }
+    override suspend fun deleteOwnedBy(eventId: String, ownerUserId: String): Int {
+        val before = rows.value.size
+        rows.value = rows.value.filterNot { it.eventId == eventId && it.ownerUserId == ownerUserId }
+        return before - rows.value.size
     }
 }
