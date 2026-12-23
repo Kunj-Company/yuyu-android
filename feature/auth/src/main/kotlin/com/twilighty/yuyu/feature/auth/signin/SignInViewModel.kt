@@ -8,9 +8,12 @@ import androidx.lifecycle.viewModelScope
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.data.repository.AuthRepository
+import com.twilighty.yuyu.core.data.session.SignOutReason
 import com.twilighty.yuyu.core.network.model.AuthConfigDto
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +34,13 @@ data class SignInUiState(
     val passwordError: String? = null,
     val needsEmailVerification: Boolean = false,
     val serverLabel: String = "",
+    /** Why the server signed this person out (session ended or expired), shown until they act. */
+    val notice: String? = null,
+    /**
+     * The server asked us to wait (sign-in limit, or too many wrong codes): submitting
+     * stays off until it ends, so nothing retries automatically. [error] says how long.
+     */
+    val paused: Boolean = false,
 ) {
     val googleEnabled: Boolean get() = config?.googleSignIn?.enabled == true && !config.googleSignIn.webClientId.isNullOrBlank()
 }
@@ -42,8 +52,13 @@ class SignInViewModel @Inject constructor(
     private val state = MutableStateFlow(SignInUiState(serverLabel = authRepository.webUrl("")?.removeSuffix("/").orEmpty()))
     val uiState: StateFlow<SignInUiState> = state.asStateFlow()
 
+    private var pauseJob: Job? = null
+
     init {
         loadConfig()
+        viewModelScope.launch {
+            authRepository.signOutNotice.collect { reason -> state.update { it.copy(notice = reason?.let(this@SignInViewModel::signOutMessage)) } }
+        }
     }
 
     fun loadConfig() {
@@ -64,7 +79,7 @@ class SignInViewModel @Inject constructor(
     var code by mutableStateOf("")
         private set
 
-    fun canSubmit(s: SignInUiState = state.value): Boolean = !s.submitting && when (s.step) {
+    fun canSubmit(s: SignInUiState = state.value): Boolean = !s.submitting && !s.paused && when (s.step) {
         SignInStep.Credentials -> email.isNotBlank() && password.isNotEmpty()
         SignInStep.Mfa -> code.isNotBlank()
     }
@@ -86,7 +101,8 @@ class SignInViewModel @Inject constructor(
 
     private fun clearErrors() {
         val s = state.value
-        if (s.error != null || s.emailError != null || s.passwordError != null) {
+        // While paused the error says how long to wait: keep it on screen.
+        if (!s.paused && (s.error != null || s.emailError != null || s.passwordError != null)) {
             state.update { it.copy(error = null, emailError = null, passwordError = null) }
         }
     }
@@ -106,6 +122,7 @@ class SignInViewModel @Inject constructor(
     fun submit() {
         val s = state.value
         if (!canSubmit(s)) return
+        dismissNotice()
         state.update { it.copy(submitting = true, error = null, needsEmailVerification = false) }
         viewModelScope.launch {
             val totp = if (s.step == SignInStep.Mfa) code else null
@@ -122,13 +139,29 @@ class SignInViewModel @Inject constructor(
     }
 
     fun onGoogleIdToken(idToken: String) {
+        dismissNotice()
         state.update { it.copy(googleSubmitting = true, error = null) }
         viewModelScope.launch {
             when (val result = authRepository.signInWithGoogle(idToken)) {
                 is AppResult.Success -> state.update { it.copy(googleSubmitting = false) }
-                is AppResult.Failure -> state.update { it.copy(googleSubmitting = false, error = result.error.message) }
+                is AppResult.Failure -> {
+                    val error = result.error
+                    state.update { it.copy(googleSubmitting = false, error = googleErrorMessage(error)) }
+                    // Refused because the server no longer offers Google sign-in (for example it
+                    // lacks the app's client ids): reload its settings so the button goes away.
+                    if (error is AppError.Forbidden) loadConfig()
+                }
             }
         }
+    }
+
+    private fun googleErrorMessage(error: AppError): String = when (error) {
+        is AppError.RateLimited -> waitMessage(error)
+        else -> error.message
+    }
+
+    private fun dismissNotice() {
+        if (state.value.notice != null) authRepository.dismissSignOutNotice()
     }
 
     fun onGoogleError(message: String) = state.update { it.copy(error = message) }
@@ -156,15 +189,37 @@ class SignInViewModel @Inject constructor(
                     emailError = error.fieldErrors["email"]?.firstOrNull(),
                     passwordError = error.fieldErrors["password"]?.firstOrNull(),
                 )
-                error is AppError.RateLimited -> s.copy(
-                    submitting = false,
-                    error = error.retryAfterSeconds?.let { secs ->
-                        "Too many attempts. Try again in ${if (secs >= 60) "${(secs + 59) / 60} min" else "$secs s"}."
-                    } ?: error.message,
-                )
+                error is AppError.RateLimited -> s.copy(submitting = false, error = waitMessage(error), paused = true)
                 else -> s.copy(submitting = false, error = error.message)
             }
         }
+        if (error is AppError.RateLimited) pauseFor(error.retryAfterSeconds)
+    }
+
+    /**
+     * The server's own text when it names the wait (the code lockout says "Try again in
+     * 5 minutes."), otherwise the generic text with the Retry-After time.
+     */
+    private fun waitMessage(error: AppError.RateLimited): String {
+        val secs = error.retryAfterSeconds
+        if (secs == null || NAMES_A_WAIT.containsMatchIn(error.message)) return error.message
+        return "Too many attempts. Try again in ${if (secs >= 60) "${(secs + 59) / 60} min" else "$secs s"}."
+    }
+
+    /** Turns submitting off until the server's wait is over. Never retries by itself. */
+    private fun pauseFor(retryAfterSeconds: Long?) {
+        val seconds = (retryAfterSeconds ?: DEFAULT_PAUSE_SECONDS).coerceIn(1, MAX_PAUSE_SECONDS)
+        pauseJob?.cancel()
+        pauseJob = viewModelScope.launch {
+            delay(seconds * 1000)
+            state.update { it.copy(paused = false, error = null) }
+        }
+    }
+
+    private fun signOutMessage(reason: SignOutReason): String = when (reason) {
+        SignOutReason.Expired -> "Your sign-in has expired. Sign in again to continue."
+        SignOutReason.Ended -> "You've been signed out. This happens after a password change or " +
+            "\"Sign out everywhere\". Sign in again to continue."
     }
 
     private fun codeRejectedMessage(recoveryCode: Boolean) =
@@ -178,5 +233,11 @@ class SignInViewModel @Inject constructor(
 
     fun changeServer() {
         viewModelScope.launch { authRepository.clearServer() }
+    }
+
+    private companion object {
+        const val DEFAULT_PAUSE_SECONDS = 30L
+        const val MAX_PAUSE_SECONDS = 60L * 60
+        val NAMES_A_WAIT = Regex("""\bin \d""")
     }
 }

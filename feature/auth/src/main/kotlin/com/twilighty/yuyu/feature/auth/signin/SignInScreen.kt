@@ -154,6 +154,7 @@ internal fun SignInContent(
                                 if (state.serverLabel.isNotEmpty()) {
                                     Text(state.serverLabel.substringAfter("://"), style = t.caption, color = c.textMuted)
                                 }
+                                NoticeBanner(state.notice)
                                 ErrorBanner(state.error)
                                 YuyuTextField(
                                     value = email,
@@ -264,6 +265,23 @@ private fun AnimatedContentTransitionScope<SignInStep>.stepTransition(forward: B
     val enter = slideInHorizontally(YuyuSpecs.standard(300)) { direction * it / 4 } + fadeIn(YuyuSpecs.standard(220, delayMillis = 60))
     val exit = slideOutHorizontally(YuyuSpecs.standard(300)) { -direction * it / 4 } + fadeOut(tween(120))
     return enter togetherWith exit using SizeTransform(clip = false)
+}
+
+/** A plain notice (why the server signed this person out); not an error. */
+@Composable
+private fun NoticeBanner(message: String?) {
+    val c = YuyuTheme.colors
+    AnimatedMessage(message) { shown ->
+        Text(
+            shown,
+            style = YuyuTheme.typography.bodyUi,
+            color = c.textSecondary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .padding(vertical = 2.dp),
+        )
+    }
 }
 
 @Composable

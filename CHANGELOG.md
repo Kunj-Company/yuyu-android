@@ -12,6 +12,11 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - About screen with what's new, the people who build Yuyu, and the version.
 - Schedule shows the hall each session is in and the event venue, with a map link.
 
+### Fixed
+- Sign-in on this phone keeps working while other people are trying to guess your password, on Yuyu servers that support it.
+- When your session ends (a password change, "Sign out everywhere", or 180 days after signing in), the app signs you out once and says why.
+- After too many sign-in attempts or wrong codes, the app shows how long to wait and lets you try again only then.
+
 ## [0.1.0] - 2026-10-27
 
 The first release.
