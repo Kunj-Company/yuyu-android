@@ -310,8 +310,8 @@ class CheckInSyncBatchingTest {
     @Test
     fun anotherAccountsQueueIsNeverSent() = runTest {
         val mine = queue(2).map { it.copy(ownerUserId = "u1") }
-        val legacy = queue(1).map { it.copy(rsvpId = "r3", clientMutationId = "mutation-3") }
-        val theirs = queue(1).map { it.copy(rsvpId = "r4", clientMutationId = "mutation-4", ownerUserId = "u2") }
+        val legacy = queue(1).map { it.copy(rsvpId = "r3", clientMutationId = "mutation-3", createdAt = 3) }
+        val theirs = queue(1).map { it.copy(rsvpId = "r4", clientMutationId = "mutation-4", ownerUserId = "u2", createdAt = 4) }
         val dao = InMemoryPendingDao(mine + legacy + theirs)
         val server = FakeServer()
 
