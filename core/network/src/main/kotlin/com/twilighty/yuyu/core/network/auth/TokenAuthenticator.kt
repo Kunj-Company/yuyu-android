@@ -2,6 +2,7 @@ package com.twilighty.yuyu.core.network.auth
 
 import com.twilighty.yuyu.core.network.interceptor.AuthInterceptor
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -11,13 +12,26 @@ import okhttp3.Response
 import okhttp3.Route
 
 /**
- * On a 401 for a request that carried our bearer, refresh the session once
- * (serialised by a [Mutex] so parallel 401s share one refresh) and retry with
- * the new token. If the refresh token is rejected, the session is cleared and
- * sign-out is broadcast via [SessionTokenStore.onSessionInvalid]; requests to
- * public routes (where the bearer is optional) are then retried anonymously. Network
- * failures during refresh keep the session (the original 401 surfaces).
+ * On a 401 for a request that carried our bearer, refresh the session once and
+ * retry with the new token. Refresh is single-flight: one app-wide instance and
+ * a [Mutex], so parallel 401s wait for the one refresh in progress and then use
+ * its result instead of sending the same refresh token again. The new session
+ * is persisted before any request uses it.
+ *
+ * - Rejected refresh token: the session is cleared and sign-out is broadcast
+ *   via [SessionTokenStore.onSessionInvalid].
+ * - Lost answer (the request reached the server but no usable answer came
+ *   back): the token may already have been exchanged, and sending a used token
+ *   again ends the session on the server, so it is treated as spent and the
+ *   app signs out locally ([SessionTokenStore.onRefreshLost]).
+ * - Not sent (offline, DNS, connect failure), 5xx or 429: the session stays and
+ *   the original 401 surfaces; nothing retries by itself.
+ *
+ * After a sign-out, requests to public routes (where the bearer is optional)
+ * are retried anonymously. One case cannot be covered: the process dying after
+ * the server exchanged the token but before the app stored the answer.
  */
+@Singleton
 class TokenAuthenticator @Inject constructor(
     private val tokenStore: SessionTokenStore,
     private val refresher: TokenRefresher,
@@ -51,12 +65,13 @@ class TokenAuthenticator @Inject constructor(
                 }
                 val refreshToken = tokenStore.refreshToken()
                 if (refreshToken == null) {
-                    tokenStore.onSessionInvalid()
+                    tokenStore.onSessionInvalid(null)
                     return@withLock if (isPublicRoute(request)) request.newBuilder().removeHeader(AuthInterceptor.HEADER).build() else null
                 }
                 when (val outcome = refresher.refresh(refreshToken)) {
                     is TokenRefresher.Outcome.Success -> {
-                        tokenStore.onRefreshed(outcome.session)
+                        // Persisted before use; false when the user signed out or in meanwhile.
+                        if (!tokenStore.onRefreshed(refreshToken, outcome.session)) return@withLock null
                         request.withBearer(outcome.session.accessToken)
                     }
                     TokenRefresher.Outcome.Rejected -> {
@@ -66,8 +81,13 @@ class TokenAuthenticator @Inject constructor(
                         if (tokenStore.refreshToken() != refreshToken && newerAccess != null && newerAccess != sentToken) {
                             return@withLock request.withBearer(newerAccess)
                         }
-                        tokenStore.onSessionInvalid()
+                        tokenStore.onSessionInvalid(refreshToken)
                         // Public routes reject an invalid bearer with 401: retry them anonymously.
+                        if (isPublicRoute(request)) request.newBuilder().removeHeader(AuthInterceptor.HEADER).build() else null
+                    }
+                    TokenRefresher.Outcome.Lost -> {
+                        // Possibly exchanged already: never send it again.
+                        tokenStore.onRefreshLost(refreshToken)
                         if (isPublicRoute(request)) request.newBuilder().removeHeader(AuthInterceptor.HEADER).build() else null
                     }
                     TokenRefresher.Outcome.Unavailable -> null

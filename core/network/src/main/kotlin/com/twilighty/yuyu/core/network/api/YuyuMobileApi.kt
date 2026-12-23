@@ -74,8 +74,15 @@ interface YuyuMobileApi {
 
     // ---- Sessions -------------------------------------------------------------------------
 
+    /**
+     * [deviceToken] is the `deviceToken` kept for this account, or null. It goes in a
+     * header, which servers that don't support it ignore.
+     */
     @POST("$PREFIX/auth/login")
-    suspend fun login(@Body body: LoginRequest): ApiEnvelope<SessionDto>
+    suspend fun login(
+        @Body body: LoginRequest,
+        @Header(DEVICE_TOKEN_HEADER) deviceToken: String? = null,
+    ): ApiEnvelope<SessionDto>
 
     @POST("$PREFIX/auth/google")
     suspend fun loginWithGoogle(@Body body: GoogleLoginRequest): ApiEnvelope<SessionDto>
@@ -347,6 +354,9 @@ interface YuyuMobileApi {
 
     companion object {
         const val PREFIX = "api/mobile/v1"
+
+        /** Carries the stored device token on password sign-in (when the server supports it). A secret. */
+        const val DEVICE_TOKEN_HEADER = "X-Yuyu-Device-Token"
         val EMPTY_BODY: JsonObject = buildJsonObject { }
     }
 }

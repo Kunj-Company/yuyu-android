@@ -33,6 +33,12 @@ data class SessionDto(
     val refreshToken: String,
     val refreshTokenExpiresAt: String,
     val user: UserDto,
+    /**
+     * Opaque device token (`ykd_…`), when the server supports it (contract 1.6.0);
+     * absent otherwise. The session store keeps it per account and the app sends it
+     * back on password sign-in to the same account. A secret: never log it.
+     */
+    val deviceToken: String? = null,
 ) {
     // Never print tokens, even in debug logs or crash reports.
     override fun toString(): String = "SessionDto(user=${user.id}, accessTokenExpiresAt=$accessTokenExpiresAt)"

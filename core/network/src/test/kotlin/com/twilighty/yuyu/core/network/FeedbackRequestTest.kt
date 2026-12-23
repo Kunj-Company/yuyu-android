@@ -46,8 +46,8 @@ class FeedbackRequestTest {
         val store = object : SessionTokenStore {
             override fun accessToken() = "yma_signed_in"
             override fun refreshToken() = "ymr_x"
-            override suspend fun onRefreshed(session: SessionDto) = Unit
-            override suspend fun onSessionInvalid() = Unit
+            override suspend fun onRefreshed(previousRefreshToken: String, session: SessionDto) = false
+            override suspend fun onSessionInvalid(rejectedRefreshToken: String?) = Unit
         }
         val client = OkHttpClient.Builder()
             .addInterceptor(BaseUrlInterceptor(provider))

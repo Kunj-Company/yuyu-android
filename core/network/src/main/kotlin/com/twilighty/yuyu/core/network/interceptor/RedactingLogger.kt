@@ -1,6 +1,7 @@
 package com.twilighty.yuyu.core.network.interceptor
 
 import android.util.Log
+import com.twilighty.yuyu.core.network.api.YuyuMobileApi
 import okhttp3.logging.HttpLoggingInterceptor
 
 /**
@@ -15,7 +16,7 @@ class RedactingLogger(private val sink: (String) -> Unit = { Log.d("YuyuHttp", i
     companion object {
         private val SECRET_KEYS = listOf(
             "accessToken", "refreshToken", "ticketToken", "idToken", "password", "totp",
-            "pin", "token", "checkInQrToken", "certificateToken", "undoId",
+            "pin", "token", "checkInQrToken", "certificateToken", "undoId", "deviceToken",
         )
         private val JSON_SECRET = Regex(
             "\"(${SECRET_KEYS.joinToString("|")})\"\\s*:\\s*\"[^\"]*\"",
@@ -34,6 +35,7 @@ class RedactingLogger(private val sink: (String) -> Unit = { Log.d("YuyuHttp", i
             redactHeader("Authorization")
             redactHeader("Cookie")
             redactHeader("Set-Cookie")
+            redactHeader(YuyuMobileApi.DEVICE_TOKEN_HEADER)
         }
     }
 }

@@ -29,6 +29,11 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 ### Fixed
 - Sending an email to guests again after a failed or interrupted send no longer emails everyone twice.
 
+### Fixed
+- The app remembers each account that has signed in on this phone and, when the server supports it, uses that when you sign in with your password again, so this phone isn't locked out by other people's sign-in attempts on your account.
+- When your session ends without you signing out (a password change, "Sign out everywhere", 180 days after signing in, or a lost connection while it was being renewed), the app signs you out once, says why, and removes that account's saved tickets, reminders and drafts.
+- After too many sign-in attempts or wrong codes, the app shows how long to wait and lets you try again only then.
+
 ## [0.1.0] - 2026-10-27
 
 The first release.

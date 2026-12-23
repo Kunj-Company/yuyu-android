@@ -15,5 +15,6 @@ class RedactingLoggerTest {
         assertTrue(logged.contains("\"name\":\"Ada\""))
         assertFalse(RedactingLogger.redact("--> GET https://x.org/api/ticket/tkSECRET123/status").contains("tkSECRET123"))
         assertFalse(RedactingLogger.redact("Authorization: Bearer yma_abc.def").contains("yma_abc"))
+        assertFalse(RedactingLogger.redact("""{"deviceToken":"ykd_payload.sig"}""").contains("ykd_payload"))
     }
 }
