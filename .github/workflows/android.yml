@@ -241,7 +241,9 @@ jobs:
     name: Smoke test the release APK on an emulator
     # Installs the R8-minified release APK on an emulator, opens it through deep
     # links, rotates it, recreates it and restores it after process death, and
-    # fails on any crash. Releases do not wait for it.
+    # fails on any crash. With no server configured it covers start-up, R8 and
+    # lifecycle crashes, not signed-in screens. The "latest" pre-release waits
+    # for it; versioned releases do not.
     needs: build
     if: needs.build.outputs.mode != 'release'
     runs-on: ubuntu-latest
@@ -271,11 +273,13 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -no-snapshot
           disable-animations: true
+          emulator-boot-timeout: 900
           script: bash scripts/smoke-test.sh "$(ls dist/*-release.apk | head -n 1)"
 
   latest:
     name: Update "latest" pre-release
-    needs: build
+    # A build that crashes on start must not replace the rolling download.
+    needs: [build, smoke]
     if: needs.build.outputs.mode == 'latest'
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -72,6 +72,9 @@ class MigrationTest {
                 assertEquals(listOf("m-1"), db.pendingCheckInDao().all().map { it.clientMutationId })
                 assertEquals(1, db.pendingCheckInDao().observeTotalCount().first())
                 assertNull(db.cachedScheduleDao().get("org", "e1"))
+                // Guest lists from before version 4 carry no owning account, so 3 -> 4 clears them on
+                // purpose (Migration3To4); they are downloaded again before doors open.
+                assertEquals(0, db.rosterDao().count("e1"))
             } finally {
                 db.close()
             }

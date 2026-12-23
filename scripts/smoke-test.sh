@@ -4,7 +4,9 @@
 # switches dark mode (recreates the activity), sends it to the background and
 # kills the process (state restore), and fails if the app process died or
 # Android logged a crash for it at any point. Meant for the minified release APK,
-# where R8 problems show up.
+# where R8 problems show up. No server is configured, so the deep links only
+# reach the onboarding and no-server paths: this catches start-up, R8 and
+# lifecycle crashes, not crashes in signed-in screens.
 #
 # Usage: scripts/smoke-test.sh path/to/app-release.apk
 set -euo pipefail
@@ -90,6 +92,10 @@ adb shell input keyevent KEYCODE_HOME
 sleep 2
 adb shell am kill "$pkg"
 check 2 "killed in the background" dead
+if alive; then
+  echo "FAIL: the app process survived am kill, so the next step would not test a restore"
+  exit 1
+fi
 adb shell am start -W -n "$activity" > /dev/null
 check 8 "restored after process death"
 
