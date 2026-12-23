@@ -16,6 +16,9 @@ import kotlinx.serialization.json.jsonObject
  * Turns the error envelope into a typed [AppError]. Understands both the mobile
  * shape (`error: { code, message, fieldErrors }`) and the reused web endpoints'
  * shape (`error: "text"`, optional `needsForce`), falling back to the HTTP status.
+ * A code this app doesn't know is treated like a missing code (mapped from the
+ * HTTP status, keeping the server's message), so new server codes never crash
+ * or silently change meaning.
  */
 object ApiErrorParser {
 
@@ -38,10 +41,20 @@ object ApiErrorParser {
             else -> ApiErrorBody()
         }
         val message = parsed.message?.takeIf { it.isNotBlank() }
-        val retrySeconds = retryAfter?.trim()?.toLongOrNull()
-        val code = parsed.code ?: when {
+        val retrySeconds = retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+        val known = parsed.code?.takeIf { it in KNOWN_CODES }
+        val code = known ?: when {
             needsForce == true -> ApiErrorCode.NEEDS_FORCE
+            // An unknown code on a 401 must not look like a lost session.
+            parsed.code != null && httpStatus == 401 -> null
             else -> codeForStatus(httpStatus)
+        }
+        // Statuses the reused web endpoints answer without a code.
+        if (parsed.code == null) {
+            when (httpStatus) {
+                413 -> return AppError.InvalidRequest(message ?: "That's too much to send at once. Shorten your answers and try again.")
+                415 -> return AppError.Unknown(message ?: "The server refused the app's request. Update the app and try again.")
+            }
         }
         return when (code) {
             ApiErrorCode.INVALID_REQUEST -> AppError.InvalidRequest(
@@ -58,10 +71,27 @@ object ApiErrorParser {
             ApiErrorCode.NEEDS_FORCE -> AppError.NeedsForce(message ?: "This guest isn't confirmed. Check them in anyway?")
             ApiErrorCode.RATE_LIMITED -> AppError.RateLimited(message ?: "Too many attempts. Try again shortly.", retrySeconds)
             ApiErrorCode.TEAM_REQUIRED -> message?.let { AppError.TeamRequired(it) } ?: AppError.TeamRequired()
+            ApiErrorCode.PASS_REQUIRED -> message?.let { AppError.PassRequired(it) } ?: AppError.PassRequired()
+            ApiErrorCode.NOT_REGISTERED -> AppError.Conflict(message ?: "This pass isn't registered for this event.")
+            ApiErrorCode.TEAM_MEMBER -> AppError.Conflict(message ?: "This registration belongs to a team. Change the whole team on the website.")
+            ApiErrorCode.TEAM_INCOMPLETE -> AppError.Conflict(message ?: "This team is below the event's minimum size.")
+            ApiErrorCode.CAPACITY_FULL -> AppError.Conflict(message ?: "There's no free place for this team.")
+            ApiErrorCode.JUDGING_CLOSED -> AppError.Conflict(message ?: "Judging isn't open.")
+            ApiErrorCode.INCOMPLETE_SCORES -> AppError.Conflict(message ?: "Score every criterion before submitting.")
+            ApiErrorCode.NOT_VISIBLE -> message?.let { AppError.NotFound(it) } ?: AppError.NotFound()
             ApiErrorCode.INTERNAL_ERROR -> message?.let { AppError.Server(it) } ?: AppError.Server()
             else -> message?.let { AppError.Unknown(it) } ?: AppError.Unknown()
         }
     }
+
+    private val KNOWN_CODES = setOf(
+        ApiErrorCode.INVALID_REQUEST, ApiErrorCode.UNAUTHENTICATED, ApiErrorCode.MFA_REQUIRED,
+        ApiErrorCode.EMAIL_VERIFICATION_REQUIRED, ApiErrorCode.FORBIDDEN, ApiErrorCode.NOT_FOUND,
+        ApiErrorCode.CONFLICT, ApiErrorCode.NEEDS_FORCE, ApiErrorCode.RATE_LIMITED, ApiErrorCode.TEAM_REQUIRED,
+        ApiErrorCode.PASS_REQUIRED, ApiErrorCode.NOT_REGISTERED, ApiErrorCode.TEAM_MEMBER, ApiErrorCode.TEAM_INCOMPLETE,
+        ApiErrorCode.CAPACITY_FULL, ApiErrorCode.JUDGING_CLOSED, ApiErrorCode.INCOMPLETE_SCORES, ApiErrorCode.NOT_VISIBLE,
+        ApiErrorCode.INTERNAL_ERROR,
+    )
 
     private fun codeForStatus(status: Int): String? = when (status) {
         400, 413, 422 -> ApiErrorCode.INVALID_REQUEST

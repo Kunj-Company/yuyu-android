@@ -18,6 +18,8 @@ data class CheckInResultDto(
     val firstCheckedInAt: String? = null,
     /** Contract 1.2.0, event-group activities only: a note for staff, never a block. */
     val notAtMainEntryToday: Boolean = false,
+    /** Team events: the guest's team. */
+    val teamName: String? = null,
 )
 
 /** Contract 1.1.0: one day of a multi-day event with per-day check-in. */
@@ -52,6 +54,7 @@ data class CheckInPreviewDto(
     val checkInDay: CheckInDayDto? = null,
     val firstCheckedInAt: String? = null,
     val notAtMainEntryToday: Boolean = false,
+    val teamName: String? = null,
 )
 
 /** Exactly one of [rawInput] / [rsvpId]. */
@@ -83,11 +86,25 @@ data class RsvpIdRequest(val rsvpId: String)
 @Serializable
 data class LookupRowsDto(val rows: List<GuestDto> = emptyList())
 
+/** With per-day check-in (contract 1.1.0) [checkedIn] and [recent] are for [checkInDay] (today). */
 @Serializable
 data class CheckInStatsDto(
     val confirmed: Int = 0,
     val checkedIn: Int = 0,
     val recent: List<RecentCheckInDto> = emptyList(),
+    val checkInDay: CheckInDayDto? = null,
+    /** Per-day check-in only: people checked in on at least one day. */
+    val checkedInAnyDay: Int? = null,
+    val days: List<CheckInDayCountDto> = emptyList(),
+)
+
+/** Per-day check-in: one event day with how many people are checked in for it. */
+@Serializable
+data class CheckInDayCountDto(
+    val date: String,
+    val number: Int = 0,
+    val label: String = "",
+    val checkedIn: Int = 0,
 )
 
 @Serializable

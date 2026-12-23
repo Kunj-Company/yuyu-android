@@ -2,6 +2,7 @@ package com.twilighty.yuyu
 
 import com.twilighty.yuyu.navigation.DeepLink
 import com.twilighty.yuyu.navigation.DeepLinkParser
+import com.twilighty.yuyu.navigation.SignedOutLinks
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,6 +20,38 @@ class DeepLinkParserTest {
         assertEquals(DeepLink.ShortCode("aB3x9Kq"), https("/aB3x9Kq"))
         assertEquals(DeepLink.Station("civic-tech", "spring-hack-night"), https("/civic-tech/spring-hack-night/check-in"))
         assertEquals(DeepLink.Discover("music"), https("/discover", "q=music"))
+    }
+
+    @Test
+    fun personalFeedbackLinkKeepsItsTicketToken() {
+        assertEquals(
+            DeepLink.Feedback("civic-tech", "spring-hack-night", "tkPERSONALfeedback_01"),
+            https("/civic-tech/spring-hack-night/feedback", "t=tkPERSONALfeedback_01"),
+        )
+        // Anything that isn't a ticket token is dropped; the form still opens.
+        assertEquals(DeepLink.Feedback("civic-tech", "spring-hack-night"), https("/civic-tech/spring-hack-night/feedback", "t=short"))
+        assertEquals(DeepLink.Feedback("civic-tech", "spring-hack-night"), https("/civic-tech/spring-hack-night/feedback", "t=%ZZbad"))
+        assertEquals(DeepLink.Feedback("civic-tech", "spring-hack-night"), https("/civic-tech/spring-hack-night/feedback", "t=<script>alert(1)</script>"))
+        // The token never appears in logs.
+        assertEquals(false, DeepLink.Feedback("o", "e", "tkPERSONALfeedback_01").toString().contains("tkPERSONAL"))
+    }
+
+    @Test
+    fun feedbackAndStationLinksOpenWithoutAnAccount() {
+        val personal = https("/civic-tech/spring-hack-night/feedback", "t=tkPERSONALfeedback_01")
+        assertEquals(true, SignedOutLinks.opensWithoutAccount(personal))
+        assertEquals(true, SignedOutLinks.opensWithoutAccount(https("/civic-tech/spring-hack-night/feedback")))
+        assertEquals(true, SignedOutLinks.opensWithoutAccount(https("/civic-tech/spring-hack-night/check-in")))
+        // Everything else waits for sign-in.
+        listOf("/ticket/tkABCDEFGH123", "/civic-tech/spring-hack-night", "/discover", "/aB3x9Kq", "/dashboard/x").forEach {
+            assertEquals(it, false, SignedOutLinks.opensWithoutAccount(https(it)))
+        }
+        assertEquals(false, SignedOutLinks.opensWithoutAccount(null))
+    }
+
+    @Test
+    fun eventGroupPagesOpenInTheBrowser() {
+        assertEquals(DeepLink.OpenInBrowser("https://yuyu.example/civic-tech/g/open-day"), https("/civic-tech/g/open-day"))
     }
 
     @Test

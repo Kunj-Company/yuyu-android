@@ -28,7 +28,11 @@ data class ApiErrorBody(
     val fieldErrors: Map<String, List<String>>? = null,
 )
 
-/** Mobile API error codes (docs/MOBILE_API.md "Conventions"). */
+/**
+ * Mobile API error codes (docs/MOBILE_API.md "Conventions", contract 1.5.0).
+ * Codes the app doesn't know yet are mapped from the HTTP status instead, so a
+ * new code never crashes or hides the server's message.
+ */
 object ApiErrorCode {
     const val INVALID_REQUEST = "INVALID_REQUEST"
     const val UNAUTHENTICATED = "UNAUTHENTICATED"
@@ -40,6 +44,22 @@ object ApiErrorCode {
     const val NEEDS_FORCE = "NEEDS_FORCE"
     const val RATE_LIMITED = "RATE_LIMITED"
     const val TEAM_REQUIRED = "TEAM_REQUIRED"
+
+    /** 409: `POST /rsvp` on an event in an event group; register on the group's web page. */
+    const val PASS_REQUIRED = "PASS_REQUIRED"
+
+    /** 409: check-in scan or preview of a valid event-group pass that isn't registered for this event. */
+    const val NOT_REGISTERED = "NOT_REGISTERED"
+
+    /** 409 team and judging refusals (organiser and judge flows). */
+    const val TEAM_MEMBER = "TEAM_MEMBER"
+    const val TEAM_INCOMPLETE = "TEAM_INCOMPLETE"
+    const val CAPACITY_FULL = "CAPACITY_FULL"
+    const val JUDGING_CLOSED = "JUDGING_CLOSED"
+    const val INCOMPLETE_SCORES = "INCOMPLETE_SCORES"
+
+    /** 404: a project this judge may not score. */
+    const val NOT_VISIBLE = "NOT_VISIBLE"
     const val INTERNAL_ERROR = "INTERNAL_ERROR"
 }
 

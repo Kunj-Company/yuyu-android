@@ -18,8 +18,16 @@ data class EventSummaryDto(
     val isOnline: Boolean = false,
     val accentColor: String? = null,
     val status: String? = null,
+    /** INDIVIDUAL | TEAM, see [RegistrationMode]; null from older servers. */
+    val registrationMode: String? = null,
     val organisation: OrgRefDto,
 )
+
+/** `Event.registrationMode`. Kept as strings so new values never crash parsing. */
+object RegistrationMode {
+    const val INDIVIDUAL = "INDIVIDUAL"
+    const val TEAM = "TEAM"
+}
 
 @Serializable
 data class EventPageDto(
@@ -55,6 +63,8 @@ data class PublicEventDto(
     val isOnline: Boolean = false,
     val accentColor: String? = null,
     val status: String? = null,
+    /** INDIVIDUAL | TEAM, see [RegistrationMode]; null from older servers. */
+    val registrationMode: String? = null,
     val organisation: OrgRefDto,
     val description: String? = null,
     val tags: List<String> = emptyList(),
@@ -68,7 +78,31 @@ data class PublicEventDto(
     val registrationClosedReason: String? = null,
     /** Always null today (Yuyu stores no separate joining URL); kept for forward compatibility. */
     val onlineUrl: String? = null,
+    /**
+     * Contract 1.3.0: the event belongs to a published event group and registers
+     * only through the group's web page. Absent for ordinary events, on older
+     * servers and while the group is unpublished.
+     */
+    val eventGroup: EventGroupLinkDto? = null,
 )
+
+/**
+ * Contract 1.3.0 `EventGroupLink`: where to register for an event in an event
+ * group. Open [url] (the group's public page) in a browser. Carries no tokens.
+ */
+@Serializable
+data class EventGroupLinkDto(
+    val title: String,
+    val url: String,
+    /** registration | walk_in | both, see [EventGroupEntry]. Unknown values are treated like registration. */
+    val entry: String = EventGroupEntry.REGISTRATION,
+)
+
+object EventGroupEntry {
+    const val REGISTRATION = "registration"
+    const val WALK_IN = "walk_in"
+    const val BOTH = "both"
+}
 
 @Serializable
 data class RegistrationInfoDto(
@@ -177,13 +211,22 @@ data class RsvpRequest(
     val answers: Map<String, JsonElement> = emptyMap(),
 )
 
+/**
+ * `POST /rsvp` success. Since the December 2026 server release a guest (no
+ * bearer) always gets [rsvpId] "" and [ticketToken] null whatever the status:
+ * the ticket or next step goes only to the email address. Never treat a
+ * guest's CONFIRMED as "you have a ticket", and never store an empty [rsvpId].
+ */
 @Serializable
 data class RsvpResultDto(
-    val rsvpId: String,
+    val rsvpId: String = "",
     /** CONFIRMED | WAITLISTED | PENDING_APPROVAL. */
     val status: String,
     val ticketToken: String? = null,
 ) {
+    /** True when the server returned a ticket the app can open. */
+    val hasTicket: Boolean get() = !ticketToken.isNullOrBlank()
+
     override fun toString(): String = "RsvpResultDto(rsvpId=$rsvpId, status=$status)"
 }
 
@@ -199,8 +242,12 @@ data class FeedbackFormDto(
 )
 
 /**
- * `POST /api/feedback` (existing web endpoint). [email] is required only when
- * certificates are enabled. [answers] keyed by field key.
+ * `POST /api/feedback` (existing web endpoint), sent with the bearer token when
+ * signed in (the app's HTTP client adds it for the server's origin). On a
+ * certificate form the guest is identified by [ticketToken] (a personal
+ * feedback link, `?t=`) or the signed-in user's own registration; [email] is
+ * only a fallback and never returns a certificate token (a matching
+ * registration is emailed a link instead). [answers] keyed by field key.
  */
 @Serializable
 data class FeedbackSubmitRequest(
@@ -208,15 +255,29 @@ data class FeedbackSubmitRequest(
     val eventSlug: String,
     val email: String? = null,
     val answers: Map<String, JsonElement> = emptyMap(),
-)
+    /** The guest's ticket token from a personal feedback link. Secret: never log it. */
+    val ticketToken: String? = null,
+) {
+    override fun toString(): String =
+        "FeedbackSubmitRequest(orgSlug=$orgSlug, eventSlug=$eventSlug, answers=${answers.size}, ticket=${ticketToken != null})"
+}
 
 /**
  * `POST /api/feedback` success data. The certificate image is at
- * `GET /api/feedback/certificate/{certificateToken}`.
+ * `GET /api/feedback/certificate/{certificateToken}`. [certificateNotice]
+ * `checked-in-only` means the guest was identified but certificates are only
+ * for guests who checked in (the feedback was still stored).
  */
 @Serializable
-data class FeedbackSubmitResultDto(val certificateToken: String? = null) {
-    override fun toString(): String = "FeedbackSubmitResultDto(certificate=${certificateToken != null})"
+data class FeedbackSubmitResultDto(
+    val certificateToken: String? = null,
+    val certificateNotice: String? = null,
+) {
+    override fun toString(): String = "FeedbackSubmitResultDto(certificate=${certificateToken != null}, notice=$certificateNotice)"
+}
+
+object CertificateNotice {
+    const val CHECKED_IN_ONLY = "checked-in-only"
 }
 
 /** `GET /api/ticket/:token/status` (bare JSON, no envelope). Also the SSE `state` payload. */

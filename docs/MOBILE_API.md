@@ -34,7 +34,21 @@ limits, emails and audit behaviour are identical.
   what the caller can see, including other organisations'), `CONFLICT` (409),
   `NEEDS_FORCE` (409, check-in status override available), `RATE_LIMITED`
   (429, with `Retry-After`), `TEAM_REQUIRED` (409, `POST /rsvp` on an event
-  that registers teams only), `INTERNAL_ERROR` (500).
+  that registers teams only), `PASS_REQUIRED` (409, `POST /rsvp` on an event
+  in an event group, which registers only through the group's web page),
+  `NOT_REGISTERED` (409, check-in scan or preview of a valid event-group pass
+  that isn't registered for this event; see `docs/EVENT_GROUPS.md`),
+  `INTERNAL_ERROR` (500).
+- Authentication failures come in two kinds. A bad access token or refresh
+  token always gets the same `UNAUTHENTICATED` (401) with no reason, whatever
+  is wrong with it. The sign-in endpoints answer with specific codes instead:
+  `POST /auth/login` uses `INVALID_REQUEST` (400, any wrong email, password or
+  second factor), `MFA_REQUIRED` (401) and `EMAIL_VERIFICATION_REQUIRED` (403)
+  only after a correct password, and `RATE_LIMITED` (429); `POST /auth/google`
+  uses `UNAUTHENTICATED` (401) for an ID token that fails verification and
+  `FORBIDDEN` (403) when Google sign-in is unavailable, account creation is
+  disabled or linking is refused. Do not refresh or sign out in response to a
+  sign-in error; show its message.
 - Team and judging refusals carry their own codes so the app can react
   without parsing messages:
   - `TEAM_MEMBER` (409): an individual approve, reject, promote or re-accept
@@ -76,8 +90,12 @@ days and rotate on every refresh. If a refresh succeeded but its response was
 lost, retrying with the previous refresh token within 30 seconds of the
 rotation gets a plain `UNAUTHENTICATED` without revoking anything (the app
 should then use the newest tokens it holds, or sign in again). Presenting a
-rotated-away refresh token after that window revokes the whole session (it was
-copied). Each session is
+rotated-away refresh token after that window, or any older rotated-away token
+at any time, revokes the whole session (it was copied); the server keeps the
+digest of every replaced token for the life of the session to recognise it.
+A session ends 180 days after sign-in however often it is refreshed:
+`refreshTokenExpiresAt` and `accessTokenExpiresAt` never pass that point, and
+the app must then sign in again. Each session is
 bound to the user's `sessionVersion`: a password change, password reset, MFA
 enable/disable or "sign out everywhere" bumps it and invalidates every mobile
 session together with web sessions (the rows are also marked revoked).
@@ -119,14 +137,22 @@ Success → `Session`:
 the Google ID token's signature against Google's JWKS, the issuer
 (`accounts.google.com`), expiry, and that `aud` is the instance's web Google
 client id or one of `GOOGLE_MOBILE_CLIENT_IDS` (Android and iOS OAuth client
-ids). When `aud` is the web client id (the usual "server client id" flow) and
-`GOOGLE_MOBILE_CLIENT_IDS` is configured, the token's `azp` must be one of
-those mobile ids. Requires `email_verified: true`. Applies the same linking and
+ids). `GOOGLE_MOBILE_CLIENT_IDS` is required: while it is unset the endpoint
+answers `FORBIDDEN` and `GET /auth/config` reports Google sign-in disabled.
+When `aud` is the web client id (the usual "server client id" flow), the
+token's `azp` must be one of those mobile ids. Requires `email_verified: true`.
+Applies the same linking and
 account-creation policy as web Google sign-in (`lib/googleSignIn.ts`); new
 Google links keep identity fields only. Success → `Session`.
-`FORBIDDEN` when Google sign-in is not configured on the instance, account
+`FORBIDDEN` when Google sign-in is not configured on the instance (no web
+Google client, or no `GOOGLE_MOBILE_CLIENT_IDS`), account
 creation is disabled, or linking is refused (an unverified password account
-with that email). `UNAUTHENTICATED` when the token fails verification.
+with that email, or a first link to a password account, or to an account
+linked to another Google identity, from an address Google is not
+authoritative for: neither `@gmail.com` nor a Workspace `hd` equal to the
+email's domain; the person signs in with their password or existing Google
+account instead).
+`UNAUTHENTICATED` when the token fails verification.
 
 ### `POST /auth/refresh`
 
@@ -148,7 +174,8 @@ because it can only reduce access (it signs this device out too).
 ### `GET /auth/config` (public)
 
 `{ "instanceName": "Yuyu", "googleSignIn": { "enabled": true, "webClientId": "…|null" }, "signupEnabled": true, "baseUrl": "https://…" }`.
-Google sign-in is enabled when web Google SSO is configured; use `webClientId`
+Google sign-in is enabled when web Google SSO is configured and
+`GOOGLE_MOBILE_CLIENT_IDS` lists the apps' OAuth client ids; use `webClientId`
 as the server client id when requesting an ID token. Never includes secrets.
 Account creation and password reset happen on the website.
 
@@ -247,7 +274,7 @@ content is returned.
 
 ```json
 {
-  "event": EventSummary & { "description", "tags", "capacity|null", "showRegistrationCount", "confirmedCount|null", "privacyType", "registrationOpen", "registrationFull", "registrationClosedReason|null", "onlineUrl": null },
+  "event": EventSummary & { "description", "tags", "capacity|null", "showRegistrationCount", "confirmedCount|null", "privacyType", "registrationOpen", "registrationFull", "registrationClosedReason|null", "onlineUrl": null, "eventGroup?": EventGroupLink },
   "registration": { "requiresApproval": false, "fields": [RegistrationField], "myRsvp": { "rsvpId", "status", "ticketToken|null" } | null },
   "schedule": [{ "trackName|null", "sessions": [{ "id", "title", "startDateTime", "endDateTime", "delayMinutes", "room": null, "speakers": ["name"] }] }],
   "speakers": [{ "name", "title|null", "photoUrl|null" }],
@@ -258,6 +285,25 @@ content is returned.
 `confirmedCount` is null when the organiser hides counts. Schedule times
 already include live delays; `delayMinutes` says how late that session is
 running. `onlineUrl` and `room` are always null (Yuyu stores neither).
+
+#### Event-group link (contract 1.3.0)
+
+An event in an event group ([Event groups](EVENT_GROUPS.md)) registers only
+through the group. When the group's public page is published and the event is
+published and has not ended, `event.eventGroup` says where to go:
+
+`EventGroupLink = { "title", "url", "entry": "registration|walk_in|both" }`
+
+`url` is the absolute address of the group page (`/:orgSlug/g/:groupSlug` on
+`NEXT_PUBLIC_BASE_URL`); open it in a browser. `entry` follows the event's
+entry mode: `registration` and `both` take online registration on the group
+page (show "Register on the <title> page"); `walk_in` takes none (show "No
+registration needed – show your pass at the door", still linking the group
+page, which explains how to get a pass). The event still reports
+`registrationOpen: false` with the grouped `registrationClosedReason`, so
+1.2.0 apps keep showing it as closed. `eventGroup` is absent for ordinary
+events and while the group is unpublished, so a hidden group is never
+revealed. It carries no tokens or pass data.
 
 `RegistrationField = { "id", "key", "label", "type": "TEXT|TEXTAREA|EMAIL|PHONE|SELECT|MULTI_SELECT|RADIO|CHECKBOX|NUMBER|DATE", "required", "helpText|null", "placeholder|null", "options": ["…"], "settings": { "minLength?", "maxLength?", "min?", "max?", "minDate?", "maxDate?", "maxSelections?", "allowOther?" }, "showIf": { "fieldKey", "values": ["…"] } | null }`
 
@@ -271,9 +317,26 @@ The same body, service (`submitRsvpCore`) and IP/email limits as
 `POST /api/rsvp`: `{ "orgSlug", "eventSlug" | "eventInstanceId", "name", "guestEmail", "answers": { "<field key>": value } }`.
 With a valid bearer the signed-in flow applies (`guestEmail` is ignored and
 `name` is needed only if the account has none); otherwise the guest flow
-(`name` and `guestEmail` required; invite-only events refuse guests).
+(`name` and `guestEmail` required; invite-only events refuse guests, with the
+same `CONFLICT` "This event is not open for RSVP." as an unknown event, so the
+answer does not confirm that the event exists).
 Success: `{ "rsvpId", "status": "CONFIRMED|WAITLISTED|PENDING_APPROVAL", "ticketToken|null" }`,
 with `ticketToken` only when `CONFIRMED`.
+
+**Guests (no bearer), changed in the December 2026 security release:** the
+answer is always `{ "rsvpId": "", "status", "ticketToken": null }`, whatever
+the status. There is no registration id and no ticket in the response: the
+ticket (or the waitlist or approval notice) goes only to the email address.
+An address that is already registered for the event, or that belongs to an
+account, gets exactly the same answer (`status` is what a new registration
+would get), no second registration is made, and the address is emailed its
+existing ticket or a "sign in to register" notice (at most once per address
+and event every 15 minutes). A client must therefore not treat a guest's
+`status: "CONFIRMED"` as "you have a ticket": show a neutral "Check your email:
+we've sent the next step to <address>" and never store an empty `rsvpId`.
+Signed-in callers are unchanged: their own `rsvpId` and, when `CONFIRMED`,
+their ticket; one who is already registered (by account or by their
+account's email) gets `CONFLICT`.
 
 Team events ([Team registration](TEAMS.md)): the app cannot create or join a
 team yet, so this endpoint always registers solo. That works when the event
@@ -282,12 +345,33 @@ capacity); an event that registers teams only answers `TEAM_REQUIRED` (409).
 Send people to the event website to create a team or open a team join link.
 Any `team` field in the body is ignored.
 
+Events in an event group ([Event groups](EVENT_GROUPS.md)) take
+registrations only through the group, so this endpoint answers
+`PASS_REQUIRED` (409) for them, and the event's public DTO already reports
+`registrationOpen: false` with the reason "Registration for this event is
+through its event group." Send people to the group page on the web: from
+contract 1.3.0 its address is `event.eventGroup.url` on the public event
+(present once the group is published). When the group is published the
+`PASS_REQUIRED` message also ends with that address; the error envelope has no
+separate field for it.
+
 ### `GET /public/events/:orgSlug/:eventSlug/feedback`
 
 `{ "title", "intro": null, "thankYouMessage", "open": true, "certificatesEnabled", "fields": [RegistrationField] }`
-or `NOT_FOUND` unless the event is published and its form is open (as the web
-feedback page). Submit with the existing `POST /api/feedback`; its response
-contains the certificate token when one is issued.
+or `NOT_FOUND` unless the event is published, its form is open and the caller
+may see the event (the audience rule of `GET /public/events/:orgSlug/:eventSlug`:
+send the bearer token for an invite-only event). Submit with the existing
+`POST /api/feedback`, **with the bearer token**: it opens an invite-only
+event's form, and on a certificate form the signed-in user's own confirmed
+registration gets the certificate token in the response (or, when the form gives
+certificates only to guests who checked in and this guest did not,
+`"certificateNotice": "checked-in-only"` with a null token; the feedback is
+still stored). Without the bearer
+the answer for an invite-only event is the same 400 as for an event without
+an open form, and a typed `email` never returns a token: every address gets
+the same answer and a matching registration's own address is emailed a link
+to claim the certificate. Older app builds that post without the bearer get
+that e-mail behaviour.
 
 ### Existing web endpoints reused unchanged
 
@@ -297,6 +381,11 @@ These keep their own response formats (not the mobile envelope):
 - `POST /api/feedback`.
 - `GET /api/feedback/certificate/:token` (certificate JPEG).
 - `POST /api/check-in/station` (cookie-based station proof; keep a per-station cookie jar).
+
+Send both POSTs with `Content-Type: application/json` and without an `Origin`
+header (native HTTP clients send none): anything else is answered `415`, and a
+foreign `Origin` `403`, both as `{ "ok": false, "error": string }`. Bodies over
+128 KiB (feedback) or 16 KiB (station) are answered `413`.
 
 ## Organiser (auth)
 
@@ -321,9 +410,10 @@ mutation is re-checked server-side.
 
 `EventCounts = { "confirmed", "waitlisted", "pending", "checkedIn", "capacity|null", "capacityUsed" }`,
 returned only when the caller has `manageRegistrations` or `checkIn`, else `null`.
-`capacityUsed` is what `capacity` is compared with: it equals `confirmed` on
+`capacityUsed` is what `capacity` is compared with: it equals `confirmed`
+minus crew tickets ([Event crew](CREW.md), which never take a place) on
 individual events, and on team events counts confirmed teams plus confirmed
-solo registrants (`confirmed` stays a count of people). Show
+solo registrants (`confirmed` stays a count of people, crew included). Show
 `capacityUsed / capacity` for fill, not `confirmed / capacity`.
 
 ### `GET /orgs/:orgSlug/events?filter=upcoming|past|all`
@@ -410,12 +500,83 @@ with a member's `rsvpId` for contact details).
   Matches guest names and emails and, on team events, team names (teams of the
   same event only, listing their members). Rows carry `teamName`.
 - `GET …/check-in/stats` → `{ "confirmed", "checkedIn", "recent": [{ "rsvpId", "displayName", "checkedInAt" }] }` (ten latest).
-- `GET …/check-in/roster` → `{ "generatedAt", "rows": [Guest & { "ticketToken", "checkInDetails", "registrationDetails" }] }` (rows carry `teamName` like `Guest`)
+- `GET …/check-in/roster` → `{ "generatedAt", "isGrouped"?, "rows": [Guest & { "ticketToken", "ticketTokenHash", "passScanCode"?, "passScanCodeHash"?, "checkInDetails", "registrationDetails" }] }` (see "Roster token hashes (contract 1.4.0)" below) (rows carry `teamName` like `Guest`; `passScanCode` is present for event-group pass registrations — match scans against it as well as `ticketToken`, and keep it like `ticketToken`. `isGrouped: true` appears only for events in an event group: a pass-shaped code that matches no row there should be checked online, and at events without `isGrouped` it is simply not found. Clients must ignore roster and row fields they don't know, such as `passScanCode` and `isGrouped` on older apps.)
   (as `downloadOfflineCheckInRoster`: confirmed, waitlisted and pending). Keep it
   in encrypted storage and delete it after the event.
 - `POST …/check-in/sync` `{ "checkIns": [{ "rsvpId", "checkedInAt", "force", "clientMutationId"? }] }` (1–500)
   → `{ "syncedIds", "alreadyCheckedInIds", "failed": [{ "rsvpId", "error" }] }`
-  (as `syncOfflineCheckIns`, same operating-window rule).
+  (as `syncOfflineCheckIns`, same operating-window rule). Every item that
+  needs a write counts against the caller's check-in rate limit (300 a
+  minute, shared with scans); items beyond what is left come back in `failed`
+  with "Too many check-ins to sync at once…" and nothing is written for them,
+  so keep them queued and send them again a minute later. Items already
+  checked in (for their day) are answered from one read, without a write and
+  without counting.
+
+#### Roster token hashes (contract 1.4.0)
+
+Roster rows add `ticketTokenHash` and, for pass registrations,
+`passScanCodeHash`: the SHA-256 of the exact raw value (UTF-8), as lowercase
+hex. Match a scan by parsing it exactly as for `rawInput`, hashing the result
+and comparing it with both hashes; store only the hashes. The raw
+`ticketToken` and `passScanCode` in roster rows are deprecated: they are a
+bearer capability (open and cancel the ticket) that a check-in volunteer's
+device does not need, and they are removed after the Android release that
+matches hashes. The web offline desk already receives only the hashes.
+
+#### Per-day check-in (contract 1.1.0)
+
+An event can turn on "Separate check-in for each day" (docs/DAILY_CHECK_IN.md):
+each day of a multi-day event then has its own entry check-in. Everything
+below is optional and appears only for those events, so 1.0.0 apps keep
+working: they check people in for today and see `checkedIn` as today's count.
+
+- `GET /orgs/:orgSlug/events/:eventId` adds `event.dailyCheckIn: true` and
+  `event.checkInDays: [CheckInDay]`, where `CheckInDay = { "date": "YYYY-MM-DD", "number", "label" }`.
+- `POST …/check-in/preview`, `POST …/check-in`, `POST …/check-in/undo` and
+  `GET …/check-in/lookup` take an optional `day` (`YYYY-MM-DD`, one of the
+  event's days; omitted means today). A day the event doesn't have is refused.
+  `CheckInResult` adds `checkInDay` (the day it describes; `alreadyCheckedIn`
+  and `checkedInAt` are for that day) and `firstCheckedInAt` (first entry on any day).
+- `Guest` adds `dayCheckIns` (`{ "YYYY-MM-DD": "<time>" }` for each day
+  checked in) on the guest list, guest detail and roster rows. What
+  `checkedInAt` means differs by endpoint:
+  - guest list and guest detail: the first entry on any day;
+  - `GET …/check-in/lookup`: the check-in on the chosen day (`day`, or today);
+  - roster rows: the check-in on `rosterDay`.
+
+  Lookup and roster rows also add `firstCheckedInAt`, the first entry on any
+  day. The guest list takes an optional `day` query, which makes
+  `checkedIn=yes|no` refer to that day.
+- `GET …/check-in/stats` keeps `checkedIn` and `recent` for today and adds
+  `checkInDay`, `checkedInAnyDay` and `days: [CheckInDay & { "checkedIn" }]`.
+- `GET …/check-in/roster` adds `dailyCheckIn`, `checkInDays`, `rosterDay`,
+  `timezone` and `checkInDayStartMinute`, so the app can work out the day
+  offline (local date in `timezone`, where a new day starts at
+  `checkInDayStartMinute`, clamped to `checkInDays`). Row `checkedInAt` is the
+  check-in on `rosterDay`; use `dayCheckIns` for other days.
+- `POST …/check-in/sync` items take an optional `day` (the day chosen when
+  scanning; omitted means the day `checkedInAt` falls on). One person may be
+  queued once per day. The response adds `completedMutationIds`, and `failed`
+  items carry `clientMutationId` and `day`, so the app clears its queue per item.
+
+Per-day refusals are `CONFLICT` (409) with a message the app can show:
+"You can't check in for a future day." (a check-in, or a synced item, for a
+day after today's operating day) and "Check-in settings changed. Try again."
+(the organiser changed the per-day setting or the event's dates while the
+request was in flight; retry after refreshing the event). In a sync response
+they appear as `failed` items; the item stays queued until it succeeds.
+
+#### Main-entry note (contract 1.2.0)
+
+At an activity of an event group (docs/EVENT_GROUPS.md, "Main-entry note"),
+`CheckInResult` and `CheckInPreview` from `POST …/check-in/preview` and
+`POST …/check-in` add `notAtMainEntryToday: true` when the group has a main
+entry running today and the scanned pass has no check-in there today. Show it
+as a small note; it never blocks the check-in. It is absent in every other
+case (ordinary events, main-entry events, tickets without a pass, groups with
+no main entry today), so earlier apps keep working. Offline rosters don't
+carry it.
 
 All check-in writes go through `commitCheckInProjection` /
 `commitUndoCheckInProjection`, so the live ticket tears off exactly as for web
@@ -430,7 +591,7 @@ check-ins. History sources: `mobile-scan` (by `rawInput`), `mobile-manual` (by
   (server-rendered with example values and absolute image URLs; show it in a
   web view with JavaScript disabled).
 - `POST …/broadcasts/test` `{ "subject", "body", "design" }` → `{ "to" }` (the caller's own verified inbox).
-- `POST …/broadcasts` `{ "statuses", "attendance", "subject", "body", "design" }` → `201` `{ "broadcastId", "recipientCount" }`.
+- `POST …/broadcasts` `{ "statuses", "attendance", "subject", "body", "design" }` → `201` `{ "broadcastId", "recipientCount" }`. Contract 1.5.0: send an `Idempotency-Key` header (8–100 of `A-Z a-z 0-9 - _`, a new one per message sent); a retry with the same key and message returns the broadcast already queued instead of emailing everyone twice, and the same key with a different message is `409 CONFLICT`. A malformed key is `400 INVALID_REQUEST`.
 
 `design` is one of `classic`, `minimal`, `accent`, `photo`, `letter` (default
 `classic`). Bodies are sanitised on the server with `sanitizeBroadcastHtml`;

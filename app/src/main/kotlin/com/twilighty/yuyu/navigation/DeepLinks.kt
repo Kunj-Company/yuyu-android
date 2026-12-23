@@ -6,7 +6,13 @@ sealed interface DeepLink {
         override fun toString() = "Ticket(██)"
     }
     data class Event(val orgSlug: String, val eventSlug: String) : DeepLink
-    data class Feedback(val orgSlug: String, val eventSlug: String) : DeepLink
+    /**
+     * [ticketToken] comes from a personal feedback link (`?t=`): it opens an
+     * invite-only event's form and issues the guest's certificate. Secret.
+     */
+    data class Feedback(val orgSlug: String, val eventSlug: String, val ticketToken: String? = null) : DeepLink {
+        override fun toString() = "Feedback(orgSlug=$orgSlug, eventSlug=$eventSlug, ticket=${if (ticketToken != null) "██" else "none"})"
+    }
 
     /** `/{org}/{event}/check-in`: the PIN-protected door station (no account needed). */
     data class Station(val orgSlug: String, val eventSlug: String) : DeepLink
@@ -19,7 +25,7 @@ sealed interface DeepLink {
 
 /**
  * Maps `https://{host}/…` App Links and `yuyu://…` links to app destinations:
- * `/ticket/{token}`, `/{org}/{event}`, `/{org}/{event}/feedback`,
+ * `/ticket/{token}`, `/{org}/{event}`, `/{org}/{event}/feedback[?t=ticket]`,
  * `/{org}/{event}/check-in` (door station), short codes
  * (7 characters with an uppercase letter; resolved via `GET /public/short/:code`,
  * arriving through `yuyu://` or shared links — they are not App Link claimed)
@@ -29,6 +35,9 @@ sealed interface DeepLink {
 object DeepLinkParser {
     private val SHORT_CODE = Regex("^(?=.*[A-Z])[A-Za-z0-9]{7}$")
     private val SLUG = Regex("^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+    /** A ticket token as `POST /api/feedback` accepts it. */
+    private val FEEDBACK_TICKET = Regex("^[A-Za-z0-9_-]{8,128}$")
 
     /** First path segments that are Yuyu website sections, never organisation slugs. */
     private val RESERVED = setOf(
@@ -66,13 +75,28 @@ object DeepLinkParser {
             segments.size >= 2 && (segments[1] == "i" || segments.getOrNull(2) == "check-in" || segments.getOrNull(2) in WEB_ONLY_EVENT_SUBPAGES) -> fallback
             segments.size == 2 && SLUG.matches(first) && SLUG.matches(segments[1]) -> DeepLink.Event(first, segments[1])
             segments.size == 3 && segments[2] == "feedback" && SLUG.matches(first) && SLUG.matches(segments[1]) ->
-                DeepLink.Feedback(first, segments[1])
+                DeepLink.Feedback(first, segments[1], query?.let { parseQuery(it)["t"] }?.takeIf { FEEDBACK_TICKET.matches(it) })
             else -> fallback
         }
     }
 
     private fun parseQuery(query: String): Map<String, String> = query.split('&').mapNotNull { part ->
         val idx = part.indexOf('=')
-        if (idx <= 0) null else part.substring(0, idx) to java.net.URLDecoder.decode(part.substring(idx + 1), "UTF-8")
+        if (idx <= 0) {
+            null
+        } else {
+            // A malformed escape must never crash link handling.
+            runCatching { part.substring(0, idx) to java.net.URLDecoder.decode(part.substring(idx + 1), "UTF-8") }.getOrNull()
+        }
     }.toMap()
+}
+
+/**
+ * Links that work without an account, so they are opened before the sign-in
+ * screen: door stations (PIN-protected) and feedback forms (a personal link's
+ * ticket token identifies the guest; public events' forms need nothing). Every
+ * other link waits until the person signs in.
+ */
+object SignedOutLinks {
+    fun opensWithoutAccount(link: DeepLink?): Boolean = link is DeepLink.Station || link is DeepLink.Feedback
 }
