@@ -42,9 +42,13 @@ class ServerStore @Inject constructor(
     override fun currentServer(): HttpUrl? = state.value
 
     /** Absolute website URL for a path on the current server (sign-up, reset, security settings). */
-    fun webUrl(path: String): String? = state.value?.newBuilder()
-        ?.encodedPath(state.value!!.encodedPath.trimEnd('/') + "/" + path.trimStart('/'))
-        ?.build()?.toString()
+    fun webUrl(path: String): String? {
+        // One read: the server can be cleared on another thread between two reads of the state.
+        val server = state.value ?: return null
+        return server.newBuilder()
+            .encodedPath(server.encodedPath.trimEnd('/') + "/" + path.trimStart('/'))
+            .build().toString()
+    }
 
     private companion object {
         val KEY_SERVER = stringPreferencesKey("server_base_url")

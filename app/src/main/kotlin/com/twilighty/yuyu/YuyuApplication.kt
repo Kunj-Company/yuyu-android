@@ -1,6 +1,7 @@
 package com.twilighty.yuyu
 
 import android.app.Application
+import android.os.StrictMode
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.ImageLoader
@@ -24,4 +25,16 @@ class YuyuApplication : Application(), Configuration.Provider, SingletonImageLoa
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = imageLoader.get()
+
+    override fun onCreate() {
+        if (BuildConfig.DEBUG) {
+            // Debug builds log (never crash on) disk or network work on the main thread and
+            // leaked closeables, so they show up in logcat under "StrictMode" while testing.
+            StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build())
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedSqlLiteObjects().penaltyLog().build(),
+            )
+        }
+        super.onCreate()
+    }
 }
