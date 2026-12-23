@@ -7,9 +7,13 @@ import com.twilighty.yuyu.core.network.auth.TokenRefresher
 import com.twilighty.yuyu.core.network.interceptor.AuthInterceptor
 import com.twilighty.yuyu.core.network.interceptor.BaseUrlInterceptor
 import com.twilighty.yuyu.core.network.model.SessionDto
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -24,18 +28,25 @@ class TokenAuthenticatorTest {
     private lateinit var store: FakeTokenStore
     private lateinit var client: OkHttpClient
 
-    private class FakeTokenStore(var access: String?, var refresh: String?) : SessionTokenStore {
+    private class FakeTokenStore(@Volatile var access: String?, @Volatile var refresh: String?) : SessionTokenStore {
         var invalidated = 0
+        var rejectedWith: String? = null
         var refreshedWith: SessionDto? = null
+
+        /** Simulates the user signing out while the refresh was in flight. */
+        var acceptRefresh = true
         override fun accessToken() = access
         override fun refreshToken() = refresh
-        override suspend fun onRefreshed(session: SessionDto) {
+        override suspend fun onRefreshed(previousRefreshToken: String, session: SessionDto): Boolean {
+            if (!acceptRefresh || previousRefreshToken != refresh) return false
             refreshedWith = session
             access = session.accessToken
             refresh = session.refreshToken
+            return true
         }
-        override suspend fun onSessionInvalid() {
+        override suspend fun onSessionInvalid(rejectedRefreshToken: String?) {
             invalidated++
+            rejectedWith = rejectedRefreshToken
             access = null
             refresh = null
         }
@@ -99,6 +110,7 @@ class TokenAuthenticatorTest {
         get("api/mobile/v1/me").use { assertEquals(401, it.code) }
 
         assertEquals(1, store.invalidated)
+        assertEquals("ymr_old", store.rejectedWith)
         assertNull(store.accessToken())
         assertEquals(2, server.requestCount)
     }
@@ -148,5 +160,58 @@ class TokenAuthenticatorTest {
         val foreign = server.url("/image.png").newBuilder().host(foreignHost).build()
         client.newCall(Request.Builder().url(foreign).build()).execute().close()
         assertNull(server.takeRequest().headers["Authorization"])
+    }
+
+    @Test
+    fun parallel401sShareOneRefreshAndNeverReuseTheSpentToken() {
+        val refreshes = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.url.encodedPath.endsWith("/auth/refresh") -> {
+                    refreshes.incrementAndGet()
+                    // Slow enough that every parallel 401 arrives while this refresh is in flight.
+                    Thread.sleep(200)
+                    json(200, session)
+                }
+                request.headers["Authorization"] == "Bearer yma_new" -> json(200, """{"ok":true,"data":null}""")
+                else -> json(401, unauthenticated)
+            }
+        }
+        val pool = Executors.newFixedThreadPool(6)
+        val codes = (1..6).map { pool.submit<Int> { get("api/mobile/v1/me").use { it.code } } }.map { it.get(10, TimeUnit.SECONDS) }
+        pool.shutdown()
+
+        assertEquals(List(6) { 200 }, codes)
+        assertEquals(1, refreshes.get())
+        assertEquals(0, store.invalidated)
+        assertEquals("ymr_new", store.refreshToken())
+    }
+
+    @Test
+    fun aRefreshThatLandsAfterSignOutIsNotUsed() {
+        store.acceptRefresh = false
+        server.enqueue(json(401, unauthenticated))
+        server.enqueue(json(200, session))
+
+        get("api/mobile/v1/me").use { assertEquals(401, it.code) }
+
+        // No retry with tokens the store refused to keep, and no second refresh.
+        assertEquals(2, server.requestCount)
+        assertEquals(0, store.invalidated)
+    }
+
+    @Test
+    fun rateLimitedRefreshKeepsTheSessionAndDoesNotRetry() {
+        server.enqueue(json(401, unauthenticated))
+        server.enqueue(
+            MockResponse.Builder().code(429).addHeader("Retry-After", "60").addHeader("Content-Type", "application/json")
+                .body("""{"ok":false,"error":{"code":"RATE_LIMITED","message":"Too many requests."}}""").build(),
+        )
+
+        get("api/mobile/v1/me").use { assertEquals(401, it.code) }
+
+        assertEquals(2, server.requestCount)
+        assertEquals(0, store.invalidated)
+        assertEquals("ymr_old", store.refreshToken())
     }
 }

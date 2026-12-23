@@ -17,9 +17,18 @@ interface SessionTokenStore {
     fun accessToken(): String?
     fun refreshToken(): String?
 
-    /** Persist a rotated session from `/auth/refresh`. */
-    suspend fun onRefreshed(session: SessionDto)
+    /**
+     * Persist a rotated session from `/auth/refresh` that replaced [previousRefreshToken],
+     * on disk first, before anything uses it (the old refresh token is spent: the
+     * server revokes the whole session if it is ever sent again). Returns false and
+     * stores nothing when the stored session is no longer the one that was refreshed
+     * (the user signed out or in meanwhile).
+     */
+    suspend fun onRefreshed(previousRefreshToken: String, session: SessionDto): Boolean
 
-    /** The refresh token was rejected: clear the session and broadcast sign-out. */
-    suspend fun onSessionInvalid()
+    /**
+     * [rejectedRefreshToken] was refused (or there was none): clear the session if it
+     * is still the stored one, and broadcast sign-out once, with a reason.
+     */
+    suspend fun onSessionInvalid(rejectedRefreshToken: String?)
 }

@@ -2,6 +2,7 @@ package com.twilighty.yuyu.core.network.auth
 
 import com.twilighty.yuyu.core.network.interceptor.AuthInterceptor
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -11,18 +12,26 @@ import okhttp3.Response
 import okhttp3.Route
 
 /**
- * On a 401 for a request that carried our bearer, refresh the session once
- * (serialised by a [Mutex] so parallel 401s share one refresh) and retry with
- * the new token. If the refresh token is rejected, the session is cleared and
- * sign-out is broadcast via [SessionTokenStore.onSessionInvalid]; requests to
- * public routes (where the bearer is optional) are then retried anonymously. Network
- * failures during refresh keep the session (the original 401 surfaces).
+ * On a 401 for a request that carried our bearer, refresh the session once and
+ * retry with the new token. Refresh is single-flight: one app-wide instance and
+ * a [Mutex], so parallel 401s wait for the one refresh in progress and then use
+ * its result; a refresh token that has been exchanged is never sent again (the
+ * server treats a reused refresh token as copied and revokes the session). The
+ * new session is persisted before any request uses it. If the refresh token is
+ * rejected, the session is cleared and sign-out is broadcast via
+ * [SessionTokenStore.onSessionInvalid]; requests to public routes (where the
+ * bearer is optional) are then retried anonymously. Network failures and 429s
+ * during refresh keep the session (the original 401 surfaces, nothing retries).
  */
+@Singleton
 class TokenAuthenticator @Inject constructor(
     private val tokenStore: SessionTokenStore,
     private val refresher: TokenRefresher,
 ) : Authenticator {
     private val mutex = Mutex()
+
+    /** The last refresh token exchanged successfully: spent, never sent again. Guarded by [mutex]. */
+    private var spentRefreshToken: String? = null
 
     override fun authenticate(route: Route?, response: Response): Request? {
         val request = response.request
@@ -51,12 +60,17 @@ class TokenAuthenticator @Inject constructor(
                 }
                 val refreshToken = tokenStore.refreshToken()
                 if (refreshToken == null) {
-                    tokenStore.onSessionInvalid()
+                    tokenStore.onSessionInvalid(null)
                     return@withLock if (isPublicRoute(request)) request.newBuilder().removeHeader(AuthInterceptor.HEADER).build() else null
                 }
+                // Already exchanged, yet still stored (its successor could not be kept):
+                // sending it again would only get the session revoked.
+                if (refreshToken == spentRefreshToken) return@withLock null
                 when (val outcome = refresher.refresh(refreshToken)) {
                     is TokenRefresher.Outcome.Success -> {
-                        tokenStore.onRefreshed(outcome.session)
+                        spentRefreshToken = refreshToken
+                        // Persisted before use; false when the user signed out or in meanwhile.
+                        if (!tokenStore.onRefreshed(refreshToken, outcome.session)) return@withLock null
                         request.withBearer(outcome.session.accessToken)
                     }
                     TokenRefresher.Outcome.Rejected -> {
@@ -66,7 +80,7 @@ class TokenAuthenticator @Inject constructor(
                         if (tokenStore.refreshToken() != refreshToken && newerAccess != null && newerAccess != sentToken) {
                             return@withLock request.withBearer(newerAccess)
                         }
-                        tokenStore.onSessionInvalid()
+                        tokenStore.onSessionInvalid(refreshToken)
                         // Public routes reject an invalid bearer with 401: retry them anonymously.
                         if (isPublicRoute(request)) request.newBuilder().removeHeader(AuthInterceptor.HEADER).build() else null
                     }
