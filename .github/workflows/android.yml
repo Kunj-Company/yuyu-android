@@ -3,7 +3,9 @@ name: Android CI
 # Versioning and release flow: see docs/RELEASING.md.
 #
 # - Every push and pull request: unit tests, lint, debug + release APKs and the
-#   AAB, uploaded as a workflow artifact.
+#   AAB, uploaded as a workflow artifact; a check that R8 kept the classes the
+#   release APK creates by reflection; and (except releases) a crash smoke test
+#   of the release APK on an emulator.
 # - Push to main: also refreshes the rolling "latest" pre-release.
 # - "Run workflow" with a version (or a pushed v* tag): builds, requires the
 #   release keystore, and publishes the GitHub release v<version>.
@@ -182,6 +184,12 @@ jobs:
           "-Pyuyu.versionName=$VERSION_NAME"
           --stacktrace
 
+      - name: Verify the minified release APK
+        # R8 must keep everything created by reflection (ML Kit registrars, the
+        # application, activity and WorkManager workers): v0.1.0 crashed because
+        # it did not. Runs without signing secrets.
+        run: bash scripts/verify-release-apk.sh app/build/outputs/apk/release/app-release.apk
+
       - name: Check release signature
         env:
           SIGNED: ${{ steps.keystore.outputs.signed }}
@@ -229,9 +237,49 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/yuyu-release.keystore"
 
+  smoke:
+    name: Smoke test the release APK on an emulator
+    # Installs the R8-minified release APK on an emulator, opens it through deep
+    # links, rotates it, recreates it and restores it after process death, and
+    # fails on any crash. With no server configured it covers start-up, R8 and
+    # lifecycle crashes, not signed-in screens. The "latest" pre-release waits
+    # for it; versioned releases do not.
+    needs: build
+    if: needs.build.outputs.mode != 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: yuyu-${{ needs.build.outputs.file_version }}
+          path: dist
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -no-snapshot
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash scripts/smoke-test.sh "$(ls dist/*-release.apk | head -n 1)"
+
   latest:
     name: Update "latest" pre-release
-    needs: build
+    # A build that crashes on start must not replace the rolling download.
+    needs: [build, smoke]
     if: needs.build.outputs.mode == 'latest'
     runs-on: ubuntu-latest
     timeout-minutes: 10

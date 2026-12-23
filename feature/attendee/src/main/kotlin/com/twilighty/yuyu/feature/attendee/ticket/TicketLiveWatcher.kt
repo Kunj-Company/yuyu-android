@@ -38,8 +38,12 @@ sealed interface LiveUpdate {
 /**
  * Watches one ticket for its check-in: SSE first; if the stream fails, falls
  * back to polling `/status` every [pollIntervalMillis]. A stream that simply
- * ends (the server closes it after ~10 minutes) is resubscribed. The flow
- * completes after the first check-in. Collect it only while the ticket is visible.
+ * ends (the server closes it after ~10 minutes) is resubscribed; a stream that
+ * keeps closing before sending anything (a proxy that drops event streams) is
+ * given up for polling after [MAX_EMPTY_STREAMS] tries, so it never turns into
+ * a reconnect loop. Polling waits longer when the server answers 429 with
+ * `Retry-After`. The flow completes after the first check-in. Collect it only
+ * while the ticket is visible.
  */
 class TicketLiveWatcher @Inject constructor(private val repository: PublicEventsRepository) {
     var pollIntervalMillis: Long = POLL_INTERVAL_MILLIS
@@ -48,12 +52,15 @@ class TicketLiveWatcher @Inject constructor(private val repository: PublicEvents
     fun watch(token: String): Flow<LiveUpdate> = flow {
         var useStream = true
         var sawNotCheckedIn = false
+        var emptyStreams = 0
         while (true) {
             if (useStream) {
                 emit(LiveUpdate.Mode(LiveMode.Streaming))
                 var checkedIn: LiveUpdate.CheckedIn? = null
+                var received = false
                 try {
                     repository.ticketEvents(token).collect { event ->
+                        received = true
                         if (checkedIn != null) return@collect
                         when (event) {
                             is TicketEvent.State ->
@@ -62,7 +69,8 @@ class TicketLiveWatcher @Inject constructor(private val repository: PublicEvents
                         }
                         checkedIn?.let { throw StopWatching(it) }
                     }
-                    delay(resubscribeDelayMillis)
+                    emptyStreams = if (received) 0 else emptyStreams + 1
+                    if (emptyStreams >= MAX_EMPTY_STREAMS) useStream = false else delay(resubscribeDelayMillis shl emptyStreams)
                 } catch (stop: StopWatching) {
                     emit(stop.update)
                     return@flow
@@ -72,7 +80,8 @@ class TicketLiveWatcher @Inject constructor(private val repository: PublicEvents
                     useStream = false
                 }
             } else {
-                when (val status = repository.ticketStatus(token)) {
+                val status = repository.ticketStatus(token)
+                when (status) {
                     is AppResult.Success -> {
                         if (status.data.checkedIn) {
                             emit(LiveUpdate.CheckedIn(status.data.checkedInAt, live = sawNotCheckedIn))
@@ -84,7 +93,9 @@ class TicketLiveWatcher @Inject constructor(private val repository: PublicEvents
                     is AppResult.Failure ->
                         emit(LiveUpdate.Mode(if (status.error is AppError.Network) LiveMode.Offline else LiveMode.Polling))
                 }
-                delay(pollIntervalMillis)
+                val retryAfterMillis = ((status as? AppResult.Failure)?.error as? AppError.RateLimited)
+                    ?.retryAfterSeconds?.coerceIn(0, MAX_RETRY_AFTER_SECONDS)?.times(1000) ?: 0
+                delay(maxOf(pollIntervalMillis, retryAfterMillis))
             }
         }
     }
@@ -96,6 +107,12 @@ class TicketLiveWatcher @Inject constructor(private val repository: PublicEvents
 
     companion object {
         const val POLL_INTERVAL_MILLIS = 15_000L
+
+        /** Streams in a row that close without a single event before falling back to polling. */
+        const val MAX_EMPTY_STREAMS = 3
+
+        /** Longest `Retry-After` honoured while polling (the ticket must not go stale for long). */
+        const val MAX_RETRY_AFTER_SECONDS = 300L
     }
 }
 

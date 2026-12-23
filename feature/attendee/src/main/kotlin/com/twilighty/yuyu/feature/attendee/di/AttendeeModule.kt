@@ -2,8 +2,10 @@ package com.twilighty.yuyu.feature.attendee.di
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.twilighty.yuyu.core.data.session.LocalDataCleaner
 import com.twilighty.yuyu.feature.attendee.common.AndroidCertificateStore
@@ -37,7 +39,10 @@ object AttendeeProvidesModule {
     @Singleton
     @AttendeePrefs
     fun providesAttendeePrefs(@ApplicationContext context: Context): DataStore<Preferences> =
-        PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("yuyu_attendee") }
+        // A corrupt file is replaced with an empty one instead of crashing every read.
+        PreferenceDataStoreFactory.create(corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }) {
+            context.preferencesDataStoreFile("yuyu_attendee")
+        }
 }
 
 @Module
