@@ -214,7 +214,7 @@ class AuthRepositoryImpl @Inject constructor(
     /** The person signed out (or changed server): the session and everything of the account go. */
     private suspend fun clearLocalData() {
         sessionStore.clear()
-        wiper.wipe(keepUnsentCheckIns = false)
+        wiper.wipe(keepCheckInData = false)
         sessionStore.accountWipeDone()
     }
 

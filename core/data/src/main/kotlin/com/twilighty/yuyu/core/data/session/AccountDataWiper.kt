@@ -1,6 +1,7 @@
 package com.twilighty.yuyu.core.data.session
 
 import com.twilighty.yuyu.core.common.dispatchers.ApplicationScope
+import com.twilighty.yuyu.core.data.sync.OfflineCheckInGuard
 import com.twilighty.yuyu.core.database.YuyuDatabase
 import dagger.Binds
 import dagger.Module
@@ -18,15 +19,17 @@ import kotlinx.coroutines.withContext
 /**
  * Removes what belongs to the signed-in account: the Room cache and every
  * feature's [LocalDataCleaner] (scheduled reminders, drafts, organiser
- * preferences). The one cleanup path for every way a session ends.
+ * preferences). The one cleanup path for every way a session ends; offline
+ * check-in data follows [OfflineCheckInGuard]'s rules.
  */
 interface AccountDataWiper {
     /**
-     * [keepUnsentCheckIns]: keep check-ins scanned offline that haven't reached the
-     * server yet, so nothing from the door is lost if the same person signs back in
-     * (the offline check-in guard decides what happens to them at the next sign-in).
+     * [keepCheckInData]: leave the offline check-in tables (guest lists and queued
+     * check-ins) to [OfflineCheckInGuard], which deletes guest lists and keeps every
+     * account's unsent check-ins. False only for an explicit sign-out or server
+     * change, after the person confirmed losing unsent check-ins.
      */
-    suspend fun wipe(keepUnsentCheckIns: Boolean)
+    suspend fun wipe(keepCheckInData: Boolean)
 }
 
 @Singleton
@@ -34,30 +37,45 @@ class RoomAccountDataWiper @Inject constructor(
     private val database: YuyuDatabase,
     private val cleaners: Set<@JvmSuppressWildcards LocalDataCleaner>,
 ) : AccountDataWiper {
-    override suspend fun wipe(keepUnsentCheckIns: Boolean) {
+    override suspend fun wipe(keepCheckInData: Boolean) {
         withContext(Dispatchers.IO) {
-            val pending = database.pendingCheckInDao()
-            val keep = if (keepUnsentCheckIns) runCatching { pending.all() }.getOrDefault(emptyList()) else emptyList()
-            database.clearAllTables()
-            keep.forEach { runCatching { pending.enqueue(it) } }
+            if (keepCheckInData) clearAllTablesExcept(CHECK_IN_TABLES) else database.clearAllTables()
         }
         // One feature's failure must never leave another feature's data behind.
         for (cleaner in cleaners) runCatching { cleaner.clear() }
     }
+
+    /** Every app table except [kept], in one transaction (observers are told on commit). */
+    private fun clearAllTablesExcept(kept: Set<String>) {
+        val db = database.openHelper.writableDatabase
+        val tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table'").use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }.filter { it !in kept && it !in SYSTEM_TABLES && !it.startsWith("sqlite_") }
+        database.runInTransaction(Runnable { tables.forEach { db.execSQL("DELETE FROM `$it`") } })
+    }
+
+    private companion object {
+        val CHECK_IN_TABLES = setOf("pending_check_ins", "roster_rows", "roster_meta")
+        val SYSTEM_TABLES = setOf("android_metadata", "room_master_table")
+    }
 }
 
 /**
- * Wipes the account's local data after its session ended without the person
- * signing out (refused, expired, or an interrupted refresh). [SessionStore]
- * leaves a marker on disk when that happens, so a session that ended in a
- * background process is cleaned up at the next start ([runPending] from
- * `AuthRepository.initialize`); while the app runs, [start] reacts at once.
- * Unsent offline check-ins are kept.
+ * Cleans up after a session ended without the person signing out (refused,
+ * expired, or an interrupted refresh). [SessionStore] leaves a marker on disk
+ * when that happens, so a session that ended in a background process is
+ * cleaned up at the next start ([runPending] from `AuthRepository.initialize`);
+ * while the app runs, [start] reacts at once. Account data goes through
+ * [AccountDataWiper]; offline check-in data through
+ * [OfflineCheckInGuard.onSessionEnded] (guest lists deleted, every account's
+ * unsent check-ins kept).
  */
 @Singleton
 class ForcedSignOutCleanup @Inject constructor(
     private val sessionStore: SessionStore,
     private val wiper: AccountDataWiper,
+    // Lazy: the guard watches AuthRepository, which owns this cleanup.
+    private val checkInGuard: dagger.Lazy<OfflineCheckInGuard>,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
     private val mutex = Mutex()
@@ -78,7 +96,8 @@ class ForcedSignOutCleanup @Inject constructor(
             sessionStore.accountWipeDone()
             return@withLock
         }
-        wiper.wipe(keepUnsentCheckIns = true)
+        wiper.wipe(keepCheckInData = true)
+        runCatching { checkInGuard.get().onSessionEnded() }
         sessionStore.accountWipeDone()
     }
 }

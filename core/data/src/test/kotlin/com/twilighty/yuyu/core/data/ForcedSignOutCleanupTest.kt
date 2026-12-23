@@ -5,6 +5,7 @@ import com.twilighty.yuyu.core.data.crypto.AesGcmSecretCipher
 import com.twilighty.yuyu.core.data.session.AccountDataWiper
 import com.twilighty.yuyu.core.data.session.ForcedSignOutCleanup
 import com.twilighty.yuyu.core.data.session.SessionStore
+import com.twilighty.yuyu.core.data.sync.OfflineCheckInGuard
 import com.twilighty.yuyu.core.network.model.SessionDto
 import com.twilighty.yuyu.core.network.model.UserDto
 import java.io.File
@@ -31,10 +32,13 @@ class ForcedSignOutCleanupTest {
 
     private class RecordingWiper : AccountDataWiper {
         val calls = mutableListOf<Boolean>()
-        override suspend fun wipe(keepUnsentCheckIns: Boolean) {
-            calls += keepUnsentCheckIns
+        override suspend fun wipe(keepCheckInData: Boolean) {
+            calls += keepCheckInData
         }
     }
+
+    /** The check-in guard has its own tests (OfflineRosterTest); here it must only not break the wipe. */
+    private val noGuard = dagger.Lazy<OfflineCheckInGuard> { error("no check-in guard in this test") }
 
     private fun dto(refresh: String) = SessionDto(
         accessToken = "yma_$refresh",
@@ -49,7 +53,7 @@ class ForcedSignOutCleanupTest {
         val io = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val store = SessionStore(PreferenceDataStoreFactory.create(scope = io) { File(tmp.root, "live.preferences_pb") }, cipher)
         val wiper = RecordingWiper()
-        val cleanup = ForcedSignOutCleanup(store, wiper, backgroundScope)
+        val cleanup = ForcedSignOutCleanup(store, wiper, noGuard, backgroundScope)
         cleanup.start()
         store.saveSignedIn(dto("a"))
         yield()
@@ -79,7 +83,7 @@ class ForcedSignOutCleanupTest {
         val store = SessionStore(dataStore, cipher)
         store.load()
         val wiper = RecordingWiper()
-        val cleanup = ForcedSignOutCleanup(store, wiper, backgroundScope)
+        val cleanup = ForcedSignOutCleanup(store, wiper, noGuard, backgroundScope)
         cleanup.runPending()
         cleanup.runPending()
 
@@ -95,7 +99,7 @@ class ForcedSignOutCleanupTest {
         store.saveSignedIn(dto("a"))
         store.clear()
         val wiper = RecordingWiper()
-        ForcedSignOutCleanup(store, wiper, backgroundScope).runPending()
+        ForcedSignOutCleanup(store, wiper, noGuard, backgroundScope).runPending()
         assertEquals(emptyList<Boolean>(), wiper.calls)
         io.cancel()
     }
