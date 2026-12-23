@@ -11,6 +11,8 @@ import androidx.lifecycle.viewModelScope
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.data.repository.BroadcastsRepository
+import com.twilighty.yuyu.core.data.repository.isValidBroadcastIdempotencyKey
+import com.twilighty.yuyu.core.data.repository.newBroadcastIdempotencyKey
 import com.twilighty.yuyu.core.network.model.BroadcastAttendance
 import com.twilighty.yuyu.core.network.model.BroadcastContentRequest
 import com.twilighty.yuyu.core.network.model.BroadcastCountRequest
@@ -26,6 +28,7 @@ import com.twilighty.yuyu.feature.broadcasts.editor.EmailHtml
 import com.twilighty.yuyu.feature.broadcasts.editor.RichEmailEditorState
 import com.twilighty.yuyu.feature.broadcasts.history.ReuseTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.security.MessageDigest
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -441,15 +444,50 @@ class BroadcastComposeViewModel @Inject constructor(
                 delay(1_000)
             }
             state.update { it.copy(countdownSeconds = null, sending = true) }
+            val key = idempotencyKeyFor(request)
             // Once the request is made it must finish, even if the screen goes away.
-            val result = withContext(NonCancellable) { repository.send(orgSlug, eventId, request) }
+            val result = withContext(NonCancellable) { repository.send(orgSlug, eventId, request, key) }
             state.update { it.copy(sending = false) }
             when (result) {
-                is AppResult.Success -> onSent(result.data.recipientCount)
-                is AppResult.Failure -> handleError(result.error)
+                is AppResult.Success -> {
+                    // A retry of a message that already went out is answered with that same
+                    // broadcast, so success is success either way.
+                    forgetIdempotencyKey()
+                    onSent(result.data.recipientCount)
+                }
+                is AppResult.Failure -> {
+                    // Keep the key for any other failure: the request may have reached the
+                    // server, and sending the same message again must not email everyone twice.
+                    // CONFLICT means the server holds this key for a different message.
+                    if (result.error is AppError.Conflict) forgetIdempotencyKey()
+                    handleError(result.error)
+                }
             }
         }
         return true
+    }
+
+    /**
+     * The `Idempotency-Key` for [request] (contract 1.5.0): the key remembered for
+     * exactly this message (same audience, subject, body and design) when an
+     * earlier send of it failed, otherwise a new one. Kept in [SavedStateHandle]
+     * so it survives process death between a failed send and the retry.
+     */
+    private fun idempotencyKeyFor(request: SendBroadcastRequest): String {
+        val fingerprint = fingerprint(request)
+        val saved = savedStateHandle.get<String>(KEY_SEND_KEY)
+        if (saved != null && savedStateHandle.get<String>(KEY_SEND_FINGERPRINT) == fingerprint && isValidBroadcastIdempotencyKey(saved)) {
+            return saved
+        }
+        val key = newBroadcastIdempotencyKey()
+        savedStateHandle[KEY_SEND_KEY] = key
+        savedStateHandle[KEY_SEND_FINGERPRINT] = fingerprint
+        return key
+    }
+
+    private fun forgetIdempotencyKey() {
+        savedStateHandle.remove<String>(KEY_SEND_KEY)
+        savedStateHandle.remove<String>(KEY_SEND_FINGERPRINT)
     }
 
     fun undoSend() {
@@ -529,6 +567,21 @@ class BroadcastComposeViewModel @Inject constructor(
 
     companion object {
         const val KEY_DRAFT = "broadcast.draft"
+        const val KEY_SEND_KEY = "broadcast.sendKey"
+        const val KEY_SEND_FINGERPRINT = "broadcast.sendFingerprint"
+
+        /** SHA-256 over every field the server compares, so only an identical message reuses a key. */
+        internal fun fingerprint(request: SendBroadcastRequest): String {
+            val canonical = listOf(
+                request.statuses.joinToString(","),
+                request.attendance,
+                request.design,
+                request.subject,
+                request.body,
+            ).joinToString("\u0000")
+            val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
         const val COUNT_DEBOUNCE_MS = 400L
         const val AUTOSAVE_DELAY_MS = 500L
         private const val DEFAULT_RETRY_SECONDS = 60L

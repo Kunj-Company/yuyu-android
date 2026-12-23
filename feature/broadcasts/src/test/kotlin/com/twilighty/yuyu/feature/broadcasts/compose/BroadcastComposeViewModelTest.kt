@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.network.model.BroadcastAttendance
+import com.twilighty.yuyu.core.network.model.SendBroadcastResultDto
 import com.twilighty.yuyu.feature.broadcasts.FakeBroadcastsRepository
 import com.twilighty.yuyu.feature.broadcasts.FakeDraftStore
 import com.twilighty.yuyu.feature.broadcasts.HISTORY_ROW
@@ -337,6 +338,56 @@ class BroadcastComposeViewModelTest {
         advanceTimeBy(30_000)
         assertEquals(0, vm.uiState.value.rateLimitSeconds)
         assertNull(vm.blocker())
+    }
+
+    @Test
+    fun aRetriedMessageReusesItsIdempotencyKeyAndAnEditedOneGetsANewKey() = runTest(dispatcher) {
+        repository.sendResult = AppResult.Failure(AppError.Network())
+        val handle = handle()
+        val vm = ready(handle)
+        reviewAndConfirm(vm)
+        advanceUntilIdle()
+        val first = repository.sendKeys.single()
+        assertNotNull(first)
+        assertTrue(Regex("^[A-Za-z0-9_-]{8,100}$").matches(first!!))
+
+        // Same message again (the first request may have reached the server): same key.
+        reviewAndConfirm(vm)
+        advanceUntilIdle()
+        assertEquals(first, repository.sendKeys[1])
+
+        // The key survives process death with the saved state.
+        val restored = ready(handle)
+        reviewAndConfirm(restored)
+        advanceUntilIdle()
+        assertEquals(first, repository.sendKeys[2])
+
+        // A changed message is a new message: new key.
+        vm.onSubjectChange(TextFieldValue("Doors open at 7"))
+        reviewAndConfirm(vm)
+        advanceUntilIdle()
+        val edited = repository.sendKeys[3]
+        assertTrue(edited != null && edited != first)
+
+        // The replay answer is an ordinary success; the next message starts a fresh key.
+        repository.sendResult = AppResult.Success(SendBroadcastResultDto("bc1", 42))
+        reviewAndConfirm(vm)
+        advanceUntilIdle()
+        assertEquals(edited, repository.sendKeys[4])
+        assertEquals(42, vm.uiState.value.sentCount)
+        assertNull(handle.get<String>(BroadcastComposeViewModel.KEY_SEND_KEY))
+    }
+
+    @Test
+    fun aConflictDropsTheKeySoTheNextSendGetsANewOne() = runTest(dispatcher) {
+        repository.sendResult = AppResult.Failure(AppError.Conflict("This request was already used for a different message."))
+        val vm = ready()
+        reviewAndConfirm(vm)
+        advanceUntilIdle()
+        assertEquals("This request was already used for a different message.", vm.uiState.value.message)
+        reviewAndConfirm(vm)
+        advanceUntilIdle()
+        assertTrue(repository.sendKeys[0] != repository.sendKeys[1])
     }
 
     @Test
