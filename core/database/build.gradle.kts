@@ -1,3 +1,5 @@
+import com.android.build.api.variant.HostTestBuilder
+
 plugins {
     alias(libs.plugins.yuyu.android.library)
     alias(libs.plugins.yuyu.hilt)
@@ -6,8 +8,13 @@ plugins {
 
 android {
     namespace = "com.twilighty.yuyu.core.database"
-    // MigrationTestHelper reads the exported schemas as assets in the Robolectric tests.
-    sourceSets.getByName("test").assets.srcDir("$projectDir/schemas")
+}
+
+androidComponents {
+    onVariants { variant ->
+        // MigrationTestHelper reads the exported schemas as assets in the Robolectric tests.
+        variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.sources?.assets?.addStaticSourceDirectory("$projectDir/schemas")
+    }
 }
 
 room {
