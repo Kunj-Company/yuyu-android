@@ -40,11 +40,41 @@ sealed interface AppError {
         override val message: String = "This event registers teams only. Register your team on the event's website.",
     ) : AppError
 
+    /**
+     * 409 PASS_REQUIRED (contract 1.3.0): the event is part of an event group and
+     * registers only through the group's web page. The server's message ends with
+     * the group page's address when the group is published.
+     */
+    data class PassRequired(
+        override val message: String = "Registration for this event is through its event group. Register on the group's page on the website.",
+    ) : AppError
+
     /** 429 RATE_LIMITED. [retryAfterSeconds] comes from the Retry-After header when present. */
     data class RateLimited(
         override val message: String = "Too many attempts. Try again shortly.",
         val retryAfterSeconds: Long? = null,
-    ) : AppError
+    ) : AppError {
+        /**
+         * The server's [message] as is when it already tells people to try again
+         * or wait (every current server text does); otherwise [message] plus
+         * "Try again in …" from Retry-After.
+         */
+        val messageWithWait: String
+            get() {
+                val seconds = retryAfterSeconds?.takeIf { it > 0 } ?: return message
+                if (ALREADY_SAYS_WHEN.any { message.contains(it, ignoreCase = true) }) return message
+                val wait = when {
+                    seconds < 60 -> "a few seconds".takeIf { seconds < 15 } ?: "under a minute"
+                    seconds < 3600 -> ((seconds + 59) / 60).let { if (it == 1L) "1 minute" else "$it minutes" }
+                    else -> ((seconds + 3599) / 3600).let { if (it == 1L) "1 hour" else "$it hours" }
+                }
+                return "${message.trimEnd()} Try again in $wait."
+            }
+
+        private companion object {
+            val ALREADY_SAYS_WHEN = listOf("try again", "wait")
+        }
+    }
 
     /** 5xx / INTERNAL_ERROR. */
     data class Server(override val message: String = "Something went wrong on the server. Try again.") : AppError
@@ -58,3 +88,7 @@ sealed interface AppError {
     /** Anything unexpected (malformed response, unknown code). */
     data class Unknown(override val message: String = "Something went wrong. Try again.") : AppError
 }
+
+/** [AppError.message] for display; a rate limit says how long to wait when the server's text doesn't. */
+val AppError.displayMessage: String
+    get() = (this as? AppError.RateLimited)?.messageWithWait ?: message

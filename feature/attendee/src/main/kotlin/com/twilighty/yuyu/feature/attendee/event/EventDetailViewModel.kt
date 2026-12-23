@@ -9,8 +9,11 @@ import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.data.repository.AuthRepository
 import com.twilighty.yuyu.core.data.repository.PublicEventsRepository
+import com.twilighty.yuyu.core.network.model.EventGroupEntry
+import com.twilighty.yuyu.core.network.model.EventGroupLinkDto
 import com.twilighty.yuyu.core.network.model.PublicEventResponseDto
 import com.twilighty.yuyu.core.network.model.RsvpStatus
+import com.twilighty.yuyu.feature.attendee.common.isSafeHttpUrl
 import com.twilighty.yuyu.feature.attendee.navigation.EventDetailRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -33,7 +36,22 @@ sealed interface RegisterCta {
 
     /** Registered but waiting: waitlist or approval. */
     data class Waiting(val status: String) : RegisterCta
+
+    /**
+     * Contract 1.3.0: the event is in an event group and registers only on the
+     * group's web page ([url], opened in a browser). [walkIn] means no online
+     * registration: people show a pass at the door (the page explains how to get one).
+     */
+    data class Group(val title: String, val url: String, val walkIn: Boolean) : RegisterCta
 }
+
+/** The group link as a register CTA; null when its URL isn't a web address. */
+fun groupCta(link: EventGroupLinkDto): RegisterCta.Group? =
+    if (isSafeHttpUrl(link.url) && link.title.isNotBlank()) {
+        RegisterCta.Group(link.title.trim(), link.url.trim(), walkIn = link.entry == EventGroupEntry.WALK_IN)
+    } else {
+        null
+    }
 
 fun registerCta(data: PublicEventResponseDto): RegisterCta {
     val event = data.event
@@ -45,6 +63,8 @@ fun registerCta(data: PublicEventResponseDto): RegisterCta {
             else -> RegisterCta.Closed(if (mine.status == RsvpStatus.REJECTED) "Your request to join wasn't approved." else null)
         }
     }
+    // Grouped events report registrationOpen false; send people to the group page instead.
+    event.eventGroup?.let(::groupCta)?.let { return it }
     if (!event.registrationOpen) return RegisterCta.Closed(event.registrationClosedReason)
     val approval = data.registration.requiresApproval
     return when {

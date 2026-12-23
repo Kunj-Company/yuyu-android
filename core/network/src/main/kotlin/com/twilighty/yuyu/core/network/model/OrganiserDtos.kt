@@ -34,6 +34,8 @@ data class EventPermissionsDto(
     val schedule: Boolean = false,
     val manageFeedback: Boolean = false,
     val manageRegistrationWindow: Boolean = false,
+    /** The caller judges this event's hackathon (judging isn't in the app yet). */
+    val judge: Boolean = false,
 )
 
 /** `EventSummary & { counts, myPermissions }` in `GET /orgs/:orgSlug/events`. */
@@ -51,6 +53,8 @@ data class OrgEventDto(
     val isOnline: Boolean = false,
     val accentColor: String? = null,
     val status: String? = null,
+    /** INDIVIDUAL | TEAM, see [RegistrationMode]; null from older servers. */
+    val registrationMode: String? = null,
     val organisation: OrgRefDto,
     /** Null when the caller has neither manageRegistrations nor checkIn: hide counts then. */
     val counts: EventCountsDto? = null,
@@ -89,6 +93,8 @@ data class OrgEventDetailDto(
     val isOnline: Boolean = false,
     val accentColor: String? = null,
     val status: String? = null,
+    /** INDIVIDUAL | TEAM, see [RegistrationMode]; null from older servers. */
+    val registrationMode: String? = null,
     val organisation: OrgRefDto,
     val privacyType: String? = null,
     val registrationOpen: Boolean = false,
@@ -111,6 +117,8 @@ data class GuestDto(
     val checkedInAt: String? = null,
     val registeredAt: String,
     val isGuest: Boolean = false,
+    /** The guest's team on a team event; absent otherwise. */
+    val teamName: String? = null,
 )
 
 @Serializable

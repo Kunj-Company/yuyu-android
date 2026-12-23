@@ -49,7 +49,8 @@ class PublicEventsRepositoryImpl @Inject constructor(
     private val serverStore: ServerStore,
 ) : PublicEventsRepository {
     override suspend fun discover(cursor: String?, limit: Int?) = apiCall { api.discover(cursor, limit) }
-    override suspend fun search(query: String) = apiCall { api.search(query.trim()) }
+    // The server refuses control characters (NUL above all) in a query with 400; drop pasted ones.
+    override suspend fun search(query: String) = apiCall { api.search(query.filterNot(Char::isISOControl).trim()) }
     override suspend fun resolveShortLink(code: String) = apiCall { api.resolveShortLink(code) }
     override suspend fun event(orgSlug: String, eventSlug: String) = apiCall { api.publicEvent(orgSlug, eventSlug) }
     override suspend fun register(request: RsvpRequest) = apiCall { api.rsvp(request) }
