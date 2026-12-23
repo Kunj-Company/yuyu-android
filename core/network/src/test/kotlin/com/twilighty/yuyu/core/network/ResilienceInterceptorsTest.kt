@@ -151,7 +151,8 @@ class ResilienceInterceptorsTest {
         val now = 1_700_000_000_000L // 2023-11-14T22:13:20Z
         assertEquals(30_000L, RetryAfter.parseMillis("30", now))
         assertEquals(10_000L, RetryAfter.parseMillis("Tue, 14 Nov 2023 22:13:30 GMT", now))
-        assertEquals(0L, RetryAfter.parseMillis("Tue, 14 Nov 2023 22:00:00 GMT", now))
+        assertNull(RetryAfter.parseMillis("Tue, 14 Nov 2023 22:00:00 GMT", now))
+        assertEquals(0L, RetryAfter.parseMillis("0", now))
         assertNull(RetryAfter.parseMillis("soon", now))
         assertNull(RetryAfter.parseMillis("-5", now))
         assertNull(RetryAfter.parseMillis(null, now))

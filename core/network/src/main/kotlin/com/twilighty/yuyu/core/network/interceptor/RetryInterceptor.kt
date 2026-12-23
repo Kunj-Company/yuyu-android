@@ -66,12 +66,13 @@ class RetryInterceptor(
 
 /** `Retry-After` header values: delta-seconds (`120`) or an HTTP date. */
 object RetryAfter {
-    /** Milliseconds to wait from [nowMillis], or null when absent or unreadable. Never negative. */
+    /** Milliseconds to wait from [nowMillis], or null when absent, unreadable or a date in the past. */
     fun parseMillis(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
         val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         text.toLongOrNull()?.let { return if (it < 0) null else it.coerceAtMost(MAX_SECONDS) * 1000 }
         val date = runCatching { ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME) }.getOrNull() ?: return null
-        return (date.toInstant().toEpochMilli() - nowMillis).coerceAtLeast(0)
+        // A date already passed says nothing about how long to wait.
+        return (date.toInstant().toEpochMilli() - nowMillis).takeIf { it > 0 }
     }
 
     /** Whole seconds to wait (rounded up), or null when absent or unreadable. */
