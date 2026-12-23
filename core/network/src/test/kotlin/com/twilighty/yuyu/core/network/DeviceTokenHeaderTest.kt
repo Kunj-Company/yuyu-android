@@ -1,12 +1,15 @@
 package com.twilighty.yuyu.core.network
 
 import com.twilighty.yuyu.core.network.api.YuyuMobileApi
+import com.twilighty.yuyu.core.network.auth.ServerUrlProvider
+import com.twilighty.yuyu.core.network.interceptor.DeviceTokenOriginInterceptor
 import com.twilighty.yuyu.core.network.model.LoginRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,19 +28,30 @@ class DeviceTokenHeaderTest {
         "user":{"id":"u1","name":"Ada","email":"a@b.c","imageUrl":null,"emailVerified":true,"mfaEnabled":false},
         "deviceToken":"ykd_next"}}"""
 
+    private val elsewhere = MockWebServer()
+
     @Before
     fun setUp() {
         server.start()
+        elsewhere.start()
         val json: Json = NetworkJson
+        val base = server.url("/")
+        val provider = object : ServerUrlProvider {
+            override fun currentServer() = base
+        }
         api = Retrofit.Builder()
-            .baseUrl(server.url("/"))
+            .baseUrl(base)
+            .client(OkHttpClient.Builder().addNetworkInterceptor(DeviceTokenOriginInterceptor(provider)).build())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(YuyuMobileApi::class.java)
     }
 
     @After
-    fun tearDown() = server.close()
+    fun tearDown() {
+        server.close()
+        elsewhere.close()
+    }
 
     private fun ok() = MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(session).build()
 
@@ -55,5 +69,14 @@ class DeviceTokenHeaderTest {
         server.enqueue(ok())
         api.login(LoginRequest("a@b.c", "pw"))
         assertNull(server.takeRequest().headers[YuyuMobileApi.DEVICE_TOKEN_HEADER])
+    }
+
+    @Test
+    fun aRedirectToAnotherHostDropsTheToken() = runTest {
+        server.enqueue(MockResponse.Builder().code(307).addHeader("Location", elsewhere.url("/api/mobile/v1/auth/login").toString()).build())
+        elsewhere.enqueue(ok())
+        api.login(LoginRequest("a@b.c", "pw"), "ykd_stored")
+        assertEquals("ykd_stored", server.takeRequest().headers[YuyuMobileApi.DEVICE_TOKEN_HEADER])
+        assertNull(elsewhere.takeRequest().headers[YuyuMobileApi.DEVICE_TOKEN_HEADER])
     }
 }

@@ -11,6 +11,7 @@ import com.twilighty.yuyu.core.network.api.YuyuWebApi
 import com.twilighty.yuyu.core.network.auth.TokenAuthenticator
 import com.twilighty.yuyu.core.network.interceptor.AuthInterceptor
 import com.twilighty.yuyu.core.network.interceptor.BaseUrlInterceptor
+import com.twilighty.yuyu.core.network.interceptor.DeviceTokenOriginInterceptor
 import com.twilighty.yuyu.core.network.interceptor.RedactingLogger
 import dagger.Module
 import dagger.Provides
@@ -61,12 +62,15 @@ object NetworkModule {
         cache: Cache,
         authInterceptor: AuthInterceptor,
         authenticator: TokenAuthenticator,
+        deviceTokenOrigin: DeviceTokenOriginInterceptor,
     ): OkHttpClient {
         // Rebuild interceptor order: base URL → auth → (debug) logging.
         val builder = bare.newBuilder().cache(cache).authenticator(authenticator)
         builder.interceptors().clear()
         bare.interceptors.filterIsInstance<BaseUrlInterceptor>().forEach { builder.addInterceptor(it) }
         builder.addInterceptor(authInterceptor)
+        // Runs on every redirect hop, so the device token never leaves the server's origin.
+        builder.addNetworkInterceptor(deviceTokenOrigin)
         if (BuildConfig.DEBUG) builder.addInterceptor(RedactingLogger.interceptor())
         return builder.build()
     }
