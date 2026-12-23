@@ -3,6 +3,7 @@ package com.twilighty.yuyu.feature.attendee
 import androidx.lifecycle.SavedStateHandle
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
+import com.twilighty.yuyu.core.network.model.EventGroupLinkDto
 import com.twilighty.yuyu.core.network.model.FieldType
 import com.twilighty.yuyu.core.network.model.RsvpResultDto
 import com.twilighty.yuyu.core.network.model.UserDto
@@ -200,6 +201,79 @@ class RegisterViewModelTest {
         assertTrue(s.errors.isEmpty())
         assertNull(s.outcome)
         assertFalse(s.submitting)
+    }
+
+    @Test
+    fun guestRegistrationWithoutATicketAsksToCheckEmail() {
+        events.event = AppResult.Success(openEvent())
+        // December 2026 servers: no registration id and no ticket for a guest, whatever the status.
+        events.rsvp = { AppResult.Success(RsvpResultDto("", "CONFIRMED", null)) }
+        val vm = viewModel(user = null)
+        vm.onNameChange("Grace")
+        vm.onEmailChange("grace@example.org")
+        vm.submit()
+        assertEquals(RegisterOutcome.CheckEmail("grace@example.org"), vm.uiState.value.outcome)
+        assertFalse(vm.uiState.value.submitting)
+        assertEquals(0, me.registrationCalls)
+
+        // The status doesn't change the answer for a guest.
+        assertEquals(RegisterOutcome.CheckEmail("g@example.org"), RsvpResultDto("", "WAITLISTED", null).toOutcome("g@example.org"))
+        assertEquals(RegisterOutcome.CheckEmail("g@example.org"), RsvpResultDto(status = "PENDING_APPROVAL").toOutcome("g@example.org"))
+        // Older servers that still return a guest's ticket keep showing it.
+        assertEquals(RegisterOutcome.Confirmed("tkOLDserverToken01"), RsvpResultDto("r9", "CONFIRMED", "tkOLDserverToken01").toOutcome("g@example.org"))
+        // Signed in but no ticket in the answer: confirmed, without a ticket button.
+        assertEquals(RegisterOutcome.Confirmed(null), RsvpResultDto("r", "CONFIRMED", "").toOutcome())
+    }
+
+    @Test
+    fun passRequiredWithoutAGroupLinkShowsTheServerMessage() {
+        events.event = AppResult.Success(openEvent())
+        events.rsvp = { AppResult.Failure(AppError.PassRequired("Registration for this event is through its event group.")) }
+        val vm = viewModel()
+        vm.submit()
+        val s = vm.uiState.value
+        assertEquals("Registration for this event is through its event group.", s.formError)
+        assertNull(s.blocked)
+        assertFalse(s.submitting)
+    }
+
+    @Test
+    fun passRequiredRefetchesTheEventToOfferTheGroupPage() {
+        val link = EventGroupLinkDto("Community Open Day", "https://yuyu.example/civic-tech/g/community-open-day", "registration")
+        // The page loaded before the event joined a published group.
+        events.event = AppResult.Success(openEvent())
+        val vm = viewModel()
+        assertNull(vm.uiState.value.blocked)
+        events.event = AppResult.Success(openEvent().let { it.copy(event = it.event.copy(registrationOpen = false, eventGroup = link)) })
+        events.rsvp = { AppResult.Failure(AppError.PassRequired()) }
+        vm.submit()
+        val s = vm.uiState.value
+        assertEquals(RegisterCta.Group("Community Open Day", link.url, walkIn = false), s.blocked)
+        assertNull(s.formError)
+        assertFalse(s.submitting)
+    }
+
+    @Test
+    fun groupedEventNeverShowsTheForm() {
+        val link = EventGroupLinkDto("Community Open Day", "https://yuyu.example/civic-tech/g/community-open-day", "walk_in")
+        events.event = AppResult.Success(openEvent().let { it.copy(event = it.event.copy(registrationOpen = false, eventGroup = link)) })
+        assertEquals(RegisterCta.Group("Community Open Day", link.url, walkIn = true), viewModel().uiState.value.blocked)
+    }
+
+    @Test
+    fun rateLimitShowsTheServerTextOnce() {
+        // Server texts verbatim (lib/rateLimit.ts REGISTRATION_*_LIMIT_MESSAGE): they already say to try again.
+        val daily = "Too many registrations from this network today. Please try again later, or ask the organiser to add you."
+        val minute = "Too many registration attempts. Please try again shortly."
+        events.event = AppResult.Success(openEvent())
+        events.rsvp = { AppResult.Failure(AppError.RateLimited(daily, 32_400)) }
+        val vm = viewModel()
+        vm.submit()
+        assertEquals(daily, vm.uiState.value.formError)
+        assertTrue(vm.uiState.value.errors.isEmpty())
+        events.rsvp = { AppResult.Failure(AppError.RateLimited(minute, 60)) }
+        vm.submit()
+        assertEquals(minute, vm.uiState.value.formError)
     }
 
     @Test
