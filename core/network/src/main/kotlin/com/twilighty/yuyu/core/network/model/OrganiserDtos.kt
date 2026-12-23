@@ -119,6 +119,10 @@ data class GuestDto(
     val isGuest: Boolean = false,
     /** The guest's team on a team event; absent otherwise. */
     val teamName: String? = null,
+    /** Per-day check-in (contract 1.1.0): `{ "YYYY-MM-DD": "<time>" }` for each day checked in. */
+    val dayCheckIns: Map<String, String>? = null,
+    /** Per-day check-in, check-in lookup and roster rows: the first entry on any day. */
+    val firstCheckedInAt: String? = null,
 )
 
 @Serializable

@@ -285,6 +285,11 @@ class CheckInFlow(
                 "You're offline",
                 "Download the guest list for offline use while you have a connection, so tickets can be checked without one.",
             )
+            OfflineMatch.PassNeedsConnection -> blocked(
+                null,
+                "Pass needs a connection",
+                "This pass isn't in the guest list saved on this phone. It may be a new booking or a walk-in, which only the server can check. Try again when you're back online.",
+            )
         }
     }
 
@@ -326,6 +331,7 @@ class CheckInFlow(
             is AppError.NotFound -> "Ticket not found"
             is AppError.Network -> "Can't reach the server"
             is AppError.RateLimited -> "Slow down a moment"
+            is AppError.Conflict -> "Can't check in"
             is AppError.Forbidden, is AppError.Unauthenticated -> "No access"
             else -> "Couldn't check this ticket"
         }

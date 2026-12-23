@@ -308,12 +308,18 @@ interface YuyuMobileApi {
         @Body body: BroadcastContentRequest,
     ): ApiEnvelope<BroadcastTestResultDto>
 
-    /** 201 Created. The 5-second undo is client-side: delay this call, don't call-then-cancel. */
+    /**
+     * 201 Created. The 5-second undo is client-side: delay this call, don't call-then-cancel.
+     * [idempotencyKey] (contract 1.5.0, 8–100 of `A-Z a-z 0-9 - _`): one per composed message,
+     * reused when the same message is retried, so a retry returns the broadcast already queued
+     * instead of emailing everyone twice. Null omits the header (older servers ignore it anyway).
+     */
     @POST("$PREFIX/orgs/{orgSlug}/events/{eventId}/broadcasts")
     suspend fun sendBroadcast(
         @Path("orgSlug") orgSlug: String,
         @Path("eventId") eventId: String,
         @Body body: SendBroadcastRequest,
+        @Header("Idempotency-Key") idempotencyKey: String?,
     ): ApiEnvelope<SendBroadcastResultDto>
 
     // ---- Organiser: day-of ----------------------------------------------------------------

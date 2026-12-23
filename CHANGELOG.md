@@ -13,10 +13,21 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - Schedule shows the hall each session is in and the event venue, with a map link.
 - Events that are part of an event group (a conference or open day) send you to the group's page to register, or say when no registration is needed.
 - Feedback links from your email open the form in the app, also without signing in (once you've chosen your server), and give you your certificate straight away.
+- Check-in: event-group passes work with the offline guest list; a pass the saved list doesn't have asks for a connection instead of being turned away.
+- Check-in: events with separate check-in for each day show which day a result is for, and the offline guest list lets people in again on the next day.
+- Check-in: a note when a pass hasn't been through today's main entry (it never blocks entry).
 
 ### Changed
 - Certificates: when you type your email, a link to your certificate is emailed to your registration's address. When an event gives certificates only to guests who checked in, the app says so.
 - Clearer messages when the server is busy or asks you to wait, including how long.
+- The offline guest list keeps only fingerprints of tickets and passes on the phone, never the codes themselves.
+- The offline guest list is deleted as soon as your session ends. Another account signing in on the phone never sees your guest list or sends your unsynced check-ins: they wait on the phone, shown to that person, until you sign in again, and are only removed if someone chooses to discard them.
+- Guest lists saved by an earlier version are removed on update; download the guest list again before doors open.
+- Offline check-ins sync in smaller batches; when the server is busy they wait on the phone and sync a minute later instead of showing an error. Nothing queued is ever dropped.
+- Offline check-ins also sync in the background after the app was closed, and again when you sign back in.
+
+### Fixed
+- Sending an email to guests again after a failed or interrupted send no longer emails everyone twice.
 
 ### Fixed
 - The app remembers each account that has signed in on this phone and, when the server supports it, uses that when you sign in with your password again, so this phone isn't locked out by other people's sign-in attempts on your account.

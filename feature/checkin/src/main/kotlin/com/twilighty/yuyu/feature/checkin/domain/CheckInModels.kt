@@ -30,6 +30,10 @@ data class GuestPreview(
     val registrationDetails: List<LabelValueDto> = emptyList(),
     val gate: GateInfo = GateInfo.Ok,
     val offline: Boolean = false,
+    /** Per-day events (contract 1.1.0): the day this result is about, e.g. "Day 2 · Sun 7 Mar". */
+    val dayLabel: String? = null,
+    /** Event-group activities (contract 1.2.0): this pass hasn't been through today's main entry. A note, never a block. */
+    val notAtMainEntryToday: Boolean = false,
 )
 
 /** Outcome of a successful check-in request. */

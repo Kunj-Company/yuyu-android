@@ -42,6 +42,7 @@ class FakeBroadcastsRepository : BroadcastsRepository {
 
     val countCalls = mutableListOf<BroadcastCountRequest>()
     val sendCalls = mutableListOf<SendBroadcastRequest>()
+    val sendKeys = mutableListOf<String?>()
     val testCalls = mutableListOf<BroadcastContentRequest>()
     var metaCalls = 0
 
@@ -63,8 +64,9 @@ class FakeBroadcastsRepository : BroadcastsRepository {
         return testResult
     }
 
-    override suspend fun send(orgSlug: String, eventId: String, request: SendBroadcastRequest): AppResult<SendBroadcastResultDto> {
+    override suspend fun send(orgSlug: String, eventId: String, request: SendBroadcastRequest, idempotencyKey: String?): AppResult<SendBroadcastResultDto> {
         sendCalls += request
+        sendKeys += idempotencyKey
         return sendResult
     }
 }
