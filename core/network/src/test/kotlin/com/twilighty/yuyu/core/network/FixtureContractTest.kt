@@ -31,7 +31,7 @@ import org.junit.Test
 
 /**
  * Deserialises every server fixture (docs/mobile-api-fixtures, copied into
- * test resources; contract 1.5.0) with the app's DTOs. Fixtures the app fully
+ * test resources; contract 1.6.0) with the app's DTOs. Fixtures the app fully
  * models use a **strict** decoder: an unknown or renamed field fails the
  * build, so model drift is caught here. Fixtures for fields the app doesn't
  * model yet ([lenient]) and for features it has no screens for ([unused]) must
