@@ -185,6 +185,20 @@ class ResilienceInterceptorsTest {
     }
 
     @Test
+    fun aBugDuringTheTokenRefreshStaysUncheckedForTheAuthenticator() {
+        // The refresh runs synchronously inside the authenticator, which keeps the session on an
+        // unexpected exception; an IOException could count as a spent refresh token.
+        val crashing = OkHttpClient.Builder()
+            .addInterceptor(UncheckedExceptionInterceptor())
+            .addInterceptor { throw IllegalStateException("boom") }
+            .build()
+        val refresh = Request.Builder().url(server.url("/api/mobile/v1/auth/refresh"))
+            .post("{}".toRequestBody("application/json".toMediaType())).build()
+        val thrown = runCatching { crashing.newCall(refresh).execute() }.exceptionOrNull()
+        assertTrue(thrown is IllegalStateException)
+    }
+
+    @Test
     fun strictModeLetsBugsThrough() = runTest {
         UnexpectedFailures.strict = true
         val crashing = OkHttpClient.Builder()
