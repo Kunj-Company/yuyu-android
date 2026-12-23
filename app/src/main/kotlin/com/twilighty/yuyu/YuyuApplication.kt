@@ -26,11 +26,6 @@ class YuyuApplication : Application(), Configuration.Provider, SingletonImageLoa
     @Inject
     lateinit var offlineCheckInGuard: OfflineCheckInGuard
 
-    override fun onCreate() {
-        super.onCreate()
-        offlineCheckInGuard.start()
-    }
-
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
@@ -46,5 +41,6 @@ class YuyuApplication : Application(), Configuration.Provider, SingletonImageLoa
             )
         }
         super.onCreate()
+        offlineCheckInGuard.start()
     }
 }
