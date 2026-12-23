@@ -100,6 +100,30 @@ class TicketLiveTest {
         assertEquals(LiveUpdate.CheckedIn(null, live = true), updates.last())
     }
 
+    @Test
+    fun streamsThatCloseEmptyFallBackToPollingInsteadOfLooping() = runTest(dispatcher) {
+        repeat(5) { events.streams += flowOf() }
+        events.statuses += AppResult.Success(TicketStatusDto(true, "2030-05-10T17:04:00.000Z"))
+        val updates = TicketLiveWatcher(events).watch("tok").toList()
+        assertEquals(TicketLiveWatcher.MAX_EMPTY_STREAMS, events.streamCalls)
+        assertEquals(1, events.statusCalls)
+        assertEquals(LiveUpdate.CheckedIn("2030-05-10T17:04:00.000Z", live = false), updates.last())
+    }
+
+    @Test
+    fun pollingHonoursRetryAfter() = runTest(dispatcher) {
+        events.statuses += AppResult.Failure(AppError.RateLimited(retryAfterSeconds = 60))
+        events.statuses += AppResult.Success(TicketStatusDto(true, null))
+        val job = backgroundScope.launch { TicketLiveWatcher(events).watch("tok").collect { } }
+        runCurrent()
+        assertEquals(1, events.statusCalls)
+        advanceTimeBy(15_001)
+        assertEquals(1, events.statusCalls)
+        advanceTimeBy(45_000)
+        assertEquals(2, events.statusCalls)
+        assertTrue(job.isCompleted)
+    }
+
     // ---- ViewModel transitions ------------------------------------------------------------------
 
     private fun ticketViewModel(me: FakeMeRepository, token: String = "tkEXAMPLEownerTicketToken01") = TicketViewModel(
