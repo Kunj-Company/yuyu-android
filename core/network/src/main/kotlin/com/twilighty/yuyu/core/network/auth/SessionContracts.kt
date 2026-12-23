@@ -31,4 +31,11 @@ interface SessionTokenStore {
      * is still the stored one, and broadcast sign-out once, with a reason.
      */
     suspend fun onSessionInvalid(rejectedRefreshToken: String?)
+
+    /**
+     * A refresh with [spentRefreshToken] reached the server but its answer was lost, so
+     * the token may already be exchanged and must never be sent again: sign out locally,
+     * like [onSessionInvalid], with its own reason.
+     */
+    suspend fun onRefreshLost(spentRefreshToken: String) = onSessionInvalid(spentRefreshToken)
 }
