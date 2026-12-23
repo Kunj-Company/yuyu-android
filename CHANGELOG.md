@@ -11,6 +11,13 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - Explore tab: discover and search public events, first in the bottom bar as on iOS.
 - About screen with what's new, the people who build Yuyu, and the version.
 - Schedule shows the hall each session is in and the event venue, with a map link.
+- Events that are part of an event group (a conference or open day) send you to the group's page to register, or say when no registration is needed.
+- Feedback links from your email open the form in the app and give you your certificate straight away.
+
+### Changed
+- Registering without an account now tells you to check your email: your ticket, or news about your place, arrives there.
+- Certificates: when you type your email, a link to your certificate is emailed to your registration's address. When an event gives certificates only to guests who checked in, the app says so.
+- Clearer messages when the server is busy or asks you to wait, including how long.
 
 ## [0.1.0] - 2026-10-27
 

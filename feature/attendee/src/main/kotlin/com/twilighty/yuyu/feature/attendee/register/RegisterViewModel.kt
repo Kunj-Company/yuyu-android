@@ -20,6 +20,7 @@ import com.twilighty.yuyu.core.network.model.RsvpResultDto
 import com.twilighty.yuyu.core.network.model.RsvpStatus
 import com.twilighty.yuyu.core.network.model.UserDto
 import com.twilighty.yuyu.feature.attendee.event.RegisterCta
+import com.twilighty.yuyu.feature.attendee.event.groupCta
 import com.twilighty.yuyu.feature.attendee.event.registerCta
 import com.twilighty.yuyu.feature.attendee.form.AnswerState
 import com.twilighty.yuyu.feature.attendee.form.FormLogic
@@ -39,15 +40,29 @@ import kotlinx.coroutines.launch
 
 /** What happened after `POST /rsvp`. */
 sealed interface RegisterOutcome {
+    /** [ticketToken] is null when the server returned no ticket (then it's under Tickets and in the email). */
     data class Confirmed(val ticketToken: String?) : RegisterOutcome
     data object Waitlisted : RegisterOutcome
     data object PendingApproval : RegisterOutcome
+
+    /**
+     * A guest registration on a current server: the answer carries no ticket and
+     * the same status for every address (already registered or not), so the only
+     * honest thing to say is that the next step went to [email].
+     */
+    data class CheckEmail(val email: String) : RegisterOutcome
 }
 
-fun RsvpResultDto.toOutcome(): RegisterOutcome = when (status) {
-    RsvpStatus.WAITLISTED -> RegisterOutcome.Waitlisted
-    RsvpStatus.PENDING_APPROVAL -> RegisterOutcome.PendingApproval
-    else -> RegisterOutcome.Confirmed(ticketToken)
+/**
+ * [guestEmail] is the address a guest (no account) registered with, null when
+ * signed in. Never assume a ticket comes back: a guest without one is told to
+ * check their email whatever the status says.
+ */
+fun RsvpResultDto.toOutcome(guestEmail: String? = null): RegisterOutcome = when {
+    guestEmail != null && !hasTicket -> RegisterOutcome.CheckEmail(guestEmail)
+    status == RsvpStatus.WAITLISTED -> RegisterOutcome.Waitlisted
+    status == RsvpStatus.PENDING_APPROVAL -> RegisterOutcome.PendingApproval
+    else -> RegisterOutcome.Confirmed(ticketToken?.takeIf { hasTicket })
 }
 
 @Immutable
@@ -175,14 +190,15 @@ class RegisterViewModel @Inject constructor(
     }
 
     private fun onRegistered(s: RegisterUiState, result: RsvpResultDto) {
-        val outcome = result.toOutcome()
+        val outcome = result.toOutcome(guestEmail = if (s.isGuest) s.email.trim() else null)
         val event = s.event
-        val token = result.ticketToken
+        val token = result.ticketToken?.takeIf { result.hasTicket }
         if (token != null && event != null) {
             recentTickets.put(
                 token,
                 TicketContext(
-                    rsvpId = result.rsvpId,
+                    // Never keep an empty registration id.
+                    rsvpId = result.rsvpId.ifBlank { null },
                     status = result.status,
                     checkedInAt = null,
                     canCancel = true,
@@ -198,9 +214,22 @@ class RegisterViewModel @Inject constructor(
 
     /** Maps the server's error onto the form: field errors by key, answer messages by question label. */
     internal fun applyServerError(s: RegisterUiState, error: AppError): RegisterUiState {
-        // Teams-only event: the app registers solo, so point people to the website.
-        if (error is AppError.TeamRequired) {
-            return s.copy(submitting = false, nameError = null, emailError = null, errors = emptyMap(), formError = error.message)
+        // Teams-only event (the app registers solo) or an event-group event (register
+        // with a pass on the group's page): point people to the website.
+        if (error is AppError.TeamRequired || error is AppError.PassRequired) {
+            val group = s.event?.eventGroup?.let(::groupCta)
+            return s.copy(
+                submitting = false,
+                nameError = null,
+                emailError = null,
+                errors = emptyMap(),
+                formError = if (group == null) error.message else null,
+                blocked = group ?: s.blocked,
+            )
+        }
+        // Rate limits (per address, per mailbox, per day): say when to try again.
+        if (error is AppError.RateLimited) {
+            return s.copy(submitting = false, formError = error.messageWithWait)
         }
         val fieldErrors = (error as? AppError.InvalidRequest)?.fieldErrors.orEmpty()
         var nameError: String? = null

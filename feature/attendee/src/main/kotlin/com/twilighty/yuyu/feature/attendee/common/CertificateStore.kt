@@ -71,11 +71,8 @@ class AndroidCertificateStore @Inject constructor(
         if (!isSafeHttpUrl(url)) return AppResult.Failure(AppError.Unknown("That certificate link isn't valid."))
         return try {
             client.newCall(Request.Builder().url(url).header("Accept", "image/jpeg").build()).execute().use { response ->
-                when {
-                    response.isSuccessful -> AppResult.Success(response.body.bytes())
-                    response.code == 404 -> AppResult.Failure(AppError.NotFound("This certificate is no longer available."))
-                    response.code == 429 -> AppResult.Failure(AppError.RateLimited())
-                    else -> AppResult.Failure(AppError.Server())
+                certificateResult(response.code, response.header("Content-Type"), response.header("Retry-After"), response.body.contentLength()) {
+                    readBounded(response.body.byteStream())
                 }
             }
         } catch (e: IOException) {
@@ -116,4 +113,53 @@ class AndroidCertificateStore @Inject constructor(
         val base = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(48).ifEmpty { "certificate" }
         return "yuyu-certificate-$base.jpg"
     }
+}
+
+/** Certificates are A4 JPEGs of a few MB; anything far larger isn't one. */
+internal const val MAX_CERTIFICATE_BYTES: Long = 25L * 1024 * 1024
+
+/**
+ * Maps a certificate download (`GET /api/feedback/certificate/:token`) to a
+ * result: only a JPEG is saved, 429 and 503 ("busy") carry Retry-After, and an
+ * oversized body is refused instead of exhausting memory.
+ */
+internal fun certificateResult(
+    code: Int,
+    contentType: String?,
+    retryAfter: String?,
+    contentLength: Long,
+    read: () -> ByteArray?,
+): AppResult<ByteArray> {
+    val wait = retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+    return when {
+        code in 200..299 -> {
+            val type = contentType?.substringBefore(';')?.trim()?.lowercase()
+            when {
+                type != null && type != "image/jpeg" && type != "image/jpg" ->
+                    AppResult.Failure(AppError.Unknown("The server didn't send a certificate image. Try again later."))
+                contentLength > MAX_CERTIFICATE_BYTES -> AppResult.Failure(AppError.Unknown("This certificate is too large to save."))
+                else -> read()?.let { AppResult.Success(it) }
+                    ?: AppResult.Failure(AppError.Unknown("This certificate is too large to save."))
+            }
+        }
+        code == 404 -> AppResult.Failure(AppError.NotFound("This certificate is no longer available."))
+        code == 429 -> AppResult.Failure(AppError.RateLimited("Too many certificate downloads.", wait ?: 60))
+        code == 503 -> AppResult.Failure(AppError.RateLimited("The server is busy making certificates.", wait ?: 60))
+        else -> AppResult.Failure(AppError.Server())
+    }
+}
+
+/** Reads at most [MAX_CERTIFICATE_BYTES]; null when the body is larger. */
+internal fun readBounded(input: java.io.InputStream, limit: Long = MAX_CERTIFICATE_BYTES): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        total += n
+        if (total > limit) return null
+        out.write(buffer, 0, n)
+    }
+    return out.toByteArray()
 }

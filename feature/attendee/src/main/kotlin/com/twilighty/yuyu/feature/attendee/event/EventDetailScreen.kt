@@ -454,6 +454,23 @@ private fun RegisterCtaContent(cta: RegisterCta, celebrate: Boolean, onRegister:
                     YuyuButton("View ticket", { onOpenTicket(token) }, variant = YuyuButtonVariant.Accent, size = YuyuButtonSize.Large, leadingIcon = Icons.Outlined.ConfirmationNumber, fullWidth = true, modifier = Modifier.testTag("register-button"))
                 }
             }
+            is RegisterCta.Group -> {
+                val context = LocalContext.current
+                Text(
+                    if (cta.walkIn) "No registration needed – show your pass at the door." else "Registration for this event is through ${cta.title}.",
+                    style = YuyuTheme.typography.caption,
+                    color = c.textMuted,
+                )
+                YuyuButton(
+                    if (cta.walkIn) "About ${cta.title}" else "Register on the ${cta.title} page",
+                    { openInBrowser(context, cta.url) },
+                    variant = if (cta.walkIn) YuyuButtonVariant.Secondary else YuyuButtonVariant.Accent,
+                    size = YuyuButtonSize.Large,
+                    trailingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
+                    fullWidth = true,
+                    modifier = Modifier.testTag("register-button"),
+                )
+            }
             is RegisterCta.Waiting -> {
                 StatusChip(if (cta.status == RsvpStatus.WAITLISTED) "On the waitlist" else "Request sent", StatusTone.Warning)
                 Text(

@@ -169,7 +169,7 @@ private fun SignedInApp(state: AppUiState, viewModel: AppViewModel) {
         when (link) {
             is DeepLink.Ticket -> navController.navigateToTicket(link.token)
             is DeepLink.Event -> navController.navigateToEventDetail(link.orgSlug, link.eventSlug)
-            is DeepLink.Feedback -> navController.navigateToFeedback(link.orgSlug, link.eventSlug)
+            is DeepLink.Feedback -> navController.navigateToFeedback(link.orgSlug, link.eventSlug, link.ticketToken)
             is DeepLink.Station -> navController.navigateToStationUnlock(link.orgSlug, link.eventSlug)
             is DeepLink.Discover -> navController.navigateToDiscover(link.query)
             is DeepLink.ShortCode -> {

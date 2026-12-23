@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -60,6 +63,7 @@ import com.twilighty.yuyu.core.designsystem.motion.appearOnEnter
 import com.twilighty.yuyu.core.designsystem.theme.YuyuRadius
 import com.twilighty.yuyu.core.designsystem.theme.YuyuSpacing
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
+import com.twilighty.yuyu.core.designsystem.util.openInBrowser
 import com.twilighty.yuyu.core.network.model.RsvpStatus
 import com.twilighty.yuyu.feature.attendee.common.AnimatedRevealValue
 import com.twilighty.yuyu.feature.attendee.common.eventWhen
@@ -260,7 +264,11 @@ private fun OutcomeView(outcome: RegisterOutcome, state: RegisterUiState, onOpen
         is RegisterOutcome.Confirmed -> ResultView(
             mood = DotFaceMood.Cheering,
             title = if (firstName != null) "You're in, $firstName!" else "You're in!",
-            body = "Your ticket is ready. Show its QR code at the door; it works offline too.",
+            body = if (outcome.ticketToken != null) {
+                "Your ticket is ready. Show its QR code at the door; it works offline too."
+            } else {
+                "Your place is confirmed. Your ticket is under Tickets and in your email."
+            },
             primaryLabel = outcome.ticketToken?.let { "View ticket" },
             onPrimary = { outcome.ticketToken?.let(onOpenTicket) },
             secondaryLabel = "Back to the event",
@@ -287,6 +295,19 @@ private fun OutcomeView(outcome: RegisterOutcome, state: RegisterUiState, onOpen
             secondaryLabel = "Back to the event",
             onSecondary = onDone,
             tag = "outcome-pending",
+        )
+        // Guests get no ticket on screen: the server emails the ticket, a waitlist
+        // or approval notice, or (for an address already registered) the existing ticket.
+        is RegisterOutcome.CheckEmail -> ResultView(
+            mood = DotFaceMood.Happy,
+            title = "Check your email",
+            body = "We've sent the next step to ${outcome.email}. Your ticket, or an update about your place, " +
+                "comes by email and can take a few minutes. Sign in with this address to keep your tickets in the app.",
+            primaryLabel = null,
+            onPrimary = {},
+            secondaryLabel = "Back to the event",
+            onSecondary = onDone,
+            tag = "outcome-check-email",
         )
     }
 }
@@ -324,6 +345,24 @@ private fun BlockedView(blocked: RegisterCta, onOpenTicket: (String) -> Unit, on
             onSecondary = onBack,
             tag = "outcome-closed",
         )
+        is RegisterCta.Group -> {
+            val context = LocalContext.current
+            ResultView(
+                mood = DotFaceMood.Happy,
+                title = if (blocked.walkIn) "No registration needed" else "Register through ${blocked.title}",
+                body = if (blocked.walkIn) {
+                    "Show your pass at the door. The ${blocked.title} page explains how to get one."
+                } else {
+                    "This event is part of ${blocked.title}. Register with a pass on its page; it opens in your browser."
+                },
+                primaryLabel = if (blocked.walkIn) "About ${blocked.title}" else "Open the ${blocked.title} page",
+                onPrimary = { openInBrowser(context, blocked.url) },
+                secondaryLabel = "Back to the event",
+                onSecondary = onBack,
+                tag = "outcome-group",
+                primaryIcon = Icons.AutoMirrored.Outlined.OpenInNew,
+            )
+        }
         is RegisterCta.Open -> Unit
     }
 }
@@ -339,6 +378,7 @@ private fun ResultView(
     onSecondary: () -> Unit,
     tag: String,
     celebrate: Boolean = false,
+    primaryIcon: ImageVector = Icons.Outlined.ConfirmationNumber,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).testTag(tag),
@@ -357,7 +397,7 @@ private fun ResultView(
         Text(body, style = YuyuTheme.typography.bodyL, color = YuyuTheme.colors.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.appearOnEnter(delayMillis = 100))
         Column(Modifier.fillMaxWidth().appearOnEnter(delayMillis = 140), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (primaryLabel != null) {
-                YuyuButton(primaryLabel, onPrimary, variant = YuyuButtonVariant.Accent, size = YuyuButtonSize.Large, leadingIcon = Icons.Outlined.ConfirmationNumber, fullWidth = true)
+                YuyuButton(primaryLabel, onPrimary, variant = YuyuButtonVariant.Accent, size = YuyuButtonSize.Large, leadingIcon = primaryIcon, fullWidth = true)
             }
             YuyuButton(secondaryLabel, onSecondary, variant = YuyuButtonVariant.Secondary, fullWidth = true)
         }

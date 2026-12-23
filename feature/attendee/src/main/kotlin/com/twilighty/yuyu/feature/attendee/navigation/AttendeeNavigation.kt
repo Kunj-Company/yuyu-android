@@ -52,9 +52,15 @@ data class TicketRoute(val token: String) {
     override fun toString(): String = "TicketRoute(token=██)"
 }
 
-/** Feedback form (`/{org}/{event}/feedback`). */
+/**
+ * Feedback form (`/{org}/{event}/feedback`). [ticketToken] is set when opened
+ * from a personal feedback link (`?t=`); it identifies the guest for the
+ * certificate and opens an invite-only event's form. Secret: never log it.
+ */
 @Serializable
-data class FeedbackRoute(val orgSlug: String, val eventSlug: String)
+data class FeedbackRoute(val orgSlug: String, val eventSlug: String, val ticketToken: String? = null) {
+    override fun toString(): String = "FeedbackRoute(orgSlug=$orgSlug, eventSlug=$eventSlug, ticket=${ticketToken != null})"
+}
 
 fun NavController.navigateToDiscover(query: String? = null, builder: NavOptionsBuilder.() -> Unit = {}) =
     navigate(DiscoverRoute(query), builder)
@@ -67,8 +73,12 @@ fun NavController.navigateToRegister(orgSlug: String, eventSlug: String) = navig
 fun NavController.navigateToTicket(token: String, builder: NavOptionsBuilder.() -> Unit = {}) =
     navigate(TicketRoute(token), builder)
 
-fun NavController.navigateToFeedback(orgSlug: String, eventSlug: String, builder: NavOptionsBuilder.() -> Unit = {}) =
-    navigate(FeedbackRoute(orgSlug, eventSlug), builder)
+fun NavController.navigateToFeedback(
+    orgSlug: String,
+    eventSlug: String,
+    ticketToken: String? = null,
+    builder: NavOptionsBuilder.() -> Unit = {},
+) = navigate(FeedbackRoute(orgSlug, eventSlug, ticketToken), builder)
 
 /** Registers every attendee screen. Owned by `:feature:attendee`. */
 fun NavGraphBuilder.attendeeGraph(navController: NavController) {

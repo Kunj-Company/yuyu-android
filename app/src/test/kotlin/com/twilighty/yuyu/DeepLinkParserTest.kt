@@ -22,6 +22,25 @@ class DeepLinkParserTest {
     }
 
     @Test
+    fun personalFeedbackLinkKeepsItsTicketToken() {
+        assertEquals(
+            DeepLink.Feedback("civic-tech", "spring-hack-night", "tkPERSONALfeedback_01"),
+            https("/civic-tech/spring-hack-night/feedback", "t=tkPERSONALfeedback_01"),
+        )
+        // Anything that isn't a ticket token is dropped; the form still opens.
+        assertEquals(DeepLink.Feedback("civic-tech", "spring-hack-night"), https("/civic-tech/spring-hack-night/feedback", "t=short"))
+        assertEquals(DeepLink.Feedback("civic-tech", "spring-hack-night"), https("/civic-tech/spring-hack-night/feedback", "t=%ZZbad"))
+        assertEquals(DeepLink.Feedback("civic-tech", "spring-hack-night"), https("/civic-tech/spring-hack-night/feedback", "t=<script>alert(1)</script>"))
+        // The token never appears in logs.
+        assertEquals(false, DeepLink.Feedback("o", "e", "tkPERSONALfeedback_01").toString().contains("tkPERSONAL"))
+    }
+
+    @Test
+    fun eventGroupPagesOpenInTheBrowser() {
+        assertEquals(DeepLink.OpenInBrowser("https://yuyu.example/civic-tech/g/open-day"), https("/civic-tech/g/open-day"))
+    }
+
+    @Test
     fun websiteOnlyPagesOpenInTheBrowser() {
         listOf(
             "/join/abc123", "/dashboard/civic-tech", "/account", "/privacy", "/civic-tech", "/a/b/c/d",
