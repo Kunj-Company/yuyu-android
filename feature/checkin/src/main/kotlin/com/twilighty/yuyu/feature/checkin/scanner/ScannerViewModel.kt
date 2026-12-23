@@ -230,7 +230,13 @@ class ScannerViewModel @Inject constructor(
                 is AppResult.Failure -> local.update {
                     it.copy(
                         syncing = false,
-                        message = if (result.error is AppError.Network) "Still offline. Check-ins will sync when you're connected." else result.error.message,
+                        message = when (result.error) {
+                            is AppError.Network -> "Still offline. Check-ins will sync when you're connected."
+                            // The repository already scheduled the retry; nothing is lost.
+                            is AppError.RateLimited -> "The server is busy. Check-ins stay on this phone and sync in a minute."
+                            is AppError.Unauthenticated -> "Sign in again to sync. Check-ins stay on this phone until then."
+                            else -> result.error.message
+                        },
                     )
                 }
             }

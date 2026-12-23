@@ -1,5 +1,6 @@
 package com.twilighty.yuyu.feature.checkin.domain
 
+import com.twilighty.yuyu.core.data.repository.CheckInRepositoryImpl
 import com.twilighty.yuyu.core.database.entity.PendingCheckInEntity
 import com.twilighty.yuyu.core.network.model.SyncCheckInsResultDto
 
@@ -41,8 +42,13 @@ data class PendingItem(
 /**
  * Maps a `POST …/check-in/sync` response onto the items that were sent, in the
  * order they were queued. Precedence follows what the repository does with the
- * queue: synced and already-checked-in ids are removed (so they win over a
- * stray `failed` entry), failed ones stay queued with their reason.
+ * queue: settled entries are removed (so they win over a stray `failed` entry),
+ * failed ones stay queued with their reason.
+ *
+ * Per-day events (contract 1.1.0) are matched per entry by `clientMutationId`
+ * (`completedMutationIds`, `failed[].clientMutationId`), because one guest can
+ * be queued once per day; older answers are matched by rsvp id. Entries the
+ * server had no allowance left for are still waiting, not failures.
  */
 object SyncReportMapper {
     fun map(
@@ -52,12 +58,18 @@ object SyncReportMapper {
     ): SyncReport {
         val synced = result.syncedIds.toSet()
         val already = result.alreadyCheckedInIds.toSet()
-        val failures = result.failed.associate { it.rsvpId to it.error }
-        val items = sent.distinctBy { it.rsvpId }.map { item ->
-            val outcome = when (item.rsvpId) {
-                in synced -> SyncOutcome.Synced
-                in already -> SyncOutcome.AlreadyCheckedIn
-                in failures -> SyncOutcome.Failed(failures.getValue(item.rsvpId).ifBlank { "The server couldn't check this guest in." })
+        val completed = result.completedMutationIds?.toSet()
+        val failuresByMutation = result.failed.filter { it.clientMutationId != null }.associate { it.clientMutationId to it.error }
+        val failuresByRsvp = result.failed.filter { it.clientMutationId == null }.associate { it.rsvpId to it.error }
+        val entries = if (completed != null) sent.distinctBy { it.clientMutationId } else sent.distinctBy { it.rsvpId }
+        val items = entries.map { item ->
+            val failure = failuresByMutation[item.clientMutationId] ?: failuresByRsvp[item.rsvpId]
+            val settled = if (completed != null) item.clientMutationId in completed else item.rsvpId in synced || item.rsvpId in already
+            val outcome = when {
+                settled && item.rsvpId in synced -> SyncOutcome.Synced
+                settled -> SyncOutcome.AlreadyCheckedIn
+                failure != null && CheckInRepositoryImpl.isOverAllowance(failure) -> SyncOutcome.StillQueued
+                failure != null -> SyncOutcome.Failed(failure.ifBlank { "The server couldn't check this guest in." })
                 else -> SyncOutcome.StillQueued
             }
             SyncItem(item.rsvpId, names[item.rsvpId] ?: "Guest", outcome)

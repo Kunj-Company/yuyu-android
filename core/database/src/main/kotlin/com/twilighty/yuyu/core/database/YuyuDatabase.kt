@@ -10,6 +10,7 @@ import com.twilighty.yuyu.core.database.dao.RosterDao
 import com.twilighty.yuyu.core.database.entity.CachedScheduleEntity
 import com.twilighty.yuyu.core.database.entity.CachedTicketEntity
 import com.twilighty.yuyu.core.database.entity.PendingCheckInEntity
+import com.twilighty.yuyu.core.database.entity.RosterMetaEntity
 import com.twilighty.yuyu.core.database.entity.RosterRowEntity
 
 /**
@@ -19,11 +20,19 @@ import com.twilighty.yuyu.core.database.entity.RosterRowEntity
  * sign-out and when switching servers.
  */
 @Database(
-    entities = [CachedTicketEntity::class, RosterRowEntity::class, PendingCheckInEntity::class, CachedScheduleEntity::class],
-    version = 3,
+    entities = [
+        CachedTicketEntity::class,
+        RosterRowEntity::class,
+        PendingCheckInEntity::class,
+        CachedScheduleEntity::class,
+        RosterMetaEntity::class,
+    ],
+    version = 4,
     exportSchema = true,
     // 2: cached_schedules (offline programme for organisers). 3: its venue and map link.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    // 4: roster_meta, hashed pass codes and per-day check-ins in the roster, and the
+    //    queue's day and owner (one entry per person and day).
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class YuyuDatabase : RoomDatabase() {
     abstract fun cachedTicketDao(): CachedTicketDao

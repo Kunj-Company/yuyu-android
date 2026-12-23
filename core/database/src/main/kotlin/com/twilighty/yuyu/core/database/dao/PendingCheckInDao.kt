@@ -21,18 +21,38 @@ interface PendingCheckInDao {
     @Query("SELECT * FROM pending_check_ins WHERE eventId = :eventId ORDER BY createdAt")
     suspend fun forEvent(eventId: String): List<PendingCheckInEntity>
 
-    /** Keeps the first offline scan if the same guest is scanned twice. */
+    /** Keeps the first offline scan if the same guest is scanned twice (on the same day). */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun enqueue(checkIn: PendingCheckInEntity): Long
 
+    /** Whole-event entries of [rsvpIds] (an older server's answer, which carries no mutation ids). */
     @Query("DELETE FROM pending_check_ins WHERE eventId = :eventId AND rsvpId IN (:rsvpIds)")
     suspend fun remove(eventId: String, rsvpIds: List<String>)
+
+    /** Entries the server settled, by their idempotency keys (contract 1.1.0 `completedMutationIds`). */
+    @Query("DELETE FROM pending_check_ins WHERE clientMutationId IN (:mutationIds)")
+    suspend fun removeByMutationIds(mutationIds: List<String>)
+
+    /** Undo of one queued entry (one day, or "" for whole-event check-in). */
+    @Query("DELETE FROM pending_check_ins WHERE eventId = :eventId AND rsvpId = :rsvpId AND day = :day")
+    suspend fun removeOne(eventId: String, rsvpId: String, day: String): Int
 
     @Query(
         "UPDATE pending_check_ins SET attempts = attempts + 1, lastError = :error " +
             "WHERE eventId = :eventId AND rsvpId = :rsvpId",
     )
     suspend fun markFailed(eventId: String, rsvpId: String, error: String?)
+
+    @Query("UPDATE pending_check_ins SET attempts = attempts + 1, lastError = :error WHERE clientMutationId = :mutationId")
+    suspend fun markFailedByMutationId(mutationId: String, error: String?)
+
+    /** Another account signed in: its predecessor's queue is never sent under the new account. */
+    @Query("DELETE FROM pending_check_ins WHERE ownerUserId != '' AND ownerUserId != :userId")
+    suspend fun deleteNotOwnedBy(userId: String)
+
+    /** Rows queued before owners were recorded belong to the account that is signed in. */
+    @Query("UPDATE pending_check_ins SET ownerUserId = :userId WHERE ownerUserId = ''")
+    suspend fun adoptUnowned(userId: String)
 
     @Query("DELETE FROM pending_check_ins")
     suspend fun clear()

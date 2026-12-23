@@ -1,13 +1,18 @@
 package com.twilighty.yuyu.core.database.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** A check-in recorded offline, waiting for `POST …/check-in/sync`. */
+/**
+ * A check-in recorded offline, waiting for `POST …/check-in/sync`. One per
+ * person, or per person and [day] for per-day events. Queued check-ins are
+ * never dropped by a failed sync: they stay until the server settles them.
+ */
 @Entity(
     tableName = "pending_check_ins",
-    indices = [Index(value = ["eventId", "rsvpId"], unique = true)],
+    indices = [Index(value = ["eventId", "rsvpId", "day"], unique = true), Index(value = ["clientMutationId"])],
 )
 data class PendingCheckInEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -23,4 +28,8 @@ data class PendingCheckInEntity(
     val attempts: Int = 0,
     /** Last server error for this row (from `failed[]`), shown to the organiser. */
     val lastError: String? = null,
+    /** Per-day events (contract 1.1.0): the event day (`YYYY-MM-DD`); "" for whole-event check-in. */
+    @ColumnInfo(defaultValue = "") val day: String = "",
+    /** User id of the account that queued it; "" for rows queued before this was recorded. */
+    @ColumnInfo(defaultValue = "") val ownerUserId: String = "",
 )
