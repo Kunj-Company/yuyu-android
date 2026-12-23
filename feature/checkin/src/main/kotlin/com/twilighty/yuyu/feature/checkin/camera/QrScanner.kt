@@ -213,16 +213,10 @@ private fun CameraPreview(
         val safeExecutor = Executor { task -> runCatching { analysisExecutor.execute(task) } }
         val main = ContextCompat.getMainExecutor(context)
         var disposed = false
-        // Creating the ML Kit client can throw on a broken install; it must never take the app down.
-        val analyzer = runCatching {
-            QrCodeAnalyzer(safeExecutor, isPaused = { currentPaused }) { code ->
-                main.execute { if (!currentPaused) currentOnCode(code) }
-            }
-        }.getOrNull()
-        if (analyzer == null) {
-            currentOnUnavailable()
-        } else {
-            controller.setImageAnalysisAnalyzer(safeExecutor, analyzer)
+        var analyzer: QrCodeAnalyzer? = null
+
+        fun bind(ready: QrCodeAnalyzer) {
+            controller.setImageAnalysisAnalyzer(safeExecutor, ready)
             // Bind only once CameraX is ready and a camera exists: binding without one throws on the main thread.
             controller.initializationFuture.addListener({
                 if (disposed) return@addListener
@@ -238,6 +232,27 @@ private fun CameraPreview(
                 }
                 if (bound.isFailure) currentOnUnavailable()
             }, main)
+        }
+
+        // Creating the ML Kit client loads its native library and model from disk (seconds on a
+        // slow phone), so it happens on the analysis thread, not the main thread. It can throw on
+        // a broken install; that must never take the app down.
+        analysisExecutor.execute {
+            val created = runCatching {
+                QrCodeAnalyzer(safeExecutor, isPaused = { currentPaused }) { code ->
+                    main.execute { if (!currentPaused) currentOnCode(code) }
+                }
+            }.getOrNull()
+            main.execute {
+                when {
+                    disposed -> created?.close()
+                    created == null -> currentOnUnavailable()
+                    else -> {
+                        analyzer = created
+                        bind(created)
+                    }
+                }
+            }
         }
         onDispose {
             disposed = true
