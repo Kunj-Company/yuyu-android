@@ -12,6 +12,8 @@ import com.twilighty.yuyu.core.network.auth.TokenAuthenticator
 import com.twilighty.yuyu.core.network.interceptor.AuthInterceptor
 import com.twilighty.yuyu.core.network.interceptor.BaseUrlInterceptor
 import com.twilighty.yuyu.core.network.interceptor.RedactingLogger
+import com.twilighty.yuyu.core.network.interceptor.RetryInterceptor
+import com.twilighty.yuyu.core.network.interceptor.UncheckedExceptionInterceptor
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -49,6 +51,11 @@ object NetworkModule {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            // No total call timeout: the per-read timeout already ends a stalled call, and the
+            // offline guest list is one large response that must be allowed to finish on a slow
+            // but working connection. The token refresh keeps its pre-existing timeouts.
+            .addInterceptor(UncheckedExceptionInterceptor())
+            .addInterceptor(RetryInterceptor())
             .addInterceptor(baseUrlInterceptor)
             .apply { if (BuildConfig.DEBUG) addInterceptor(RedactingLogger.interceptor()) }
             .build()
@@ -62,10 +69,12 @@ object NetworkModule {
         authInterceptor: AuthInterceptor,
         authenticator: TokenAuthenticator,
     ): OkHttpClient {
-        // Rebuild interceptor order: base URL → auth → (debug) logging.
+        // Rebuild interceptor order: crash guard → retry → base URL → auth → (debug) logging.
         val builder = bare.newBuilder().cache(cache).authenticator(authenticator)
         builder.interceptors().clear()
-        bare.interceptors.filterIsInstance<BaseUrlInterceptor>().forEach { builder.addInterceptor(it) }
+        bare.interceptors
+            .filter { it is UncheckedExceptionInterceptor || it is RetryInterceptor || it is BaseUrlInterceptor }
+            .forEach { builder.addInterceptor(it) }
         builder.addInterceptor(authInterceptor)
         if (BuildConfig.DEBUG) builder.addInterceptor(RedactingLogger.interceptor())
         return builder.build()

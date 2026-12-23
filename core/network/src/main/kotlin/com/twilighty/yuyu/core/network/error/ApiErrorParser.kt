@@ -2,6 +2,7 @@ package com.twilighty.yuyu.core.network.error
 
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.network.NetworkJson
+import com.twilighty.yuyu.core.network.interceptor.RetryAfter
 import com.twilighty.yuyu.core.network.model.ApiEnvelope
 import com.twilighty.yuyu.core.network.model.ApiErrorBody
 import com.twilighty.yuyu.core.network.model.ApiErrorCode
@@ -41,7 +42,7 @@ object ApiErrorParser {
             else -> ApiErrorBody()
         }
         val message = parsed.message?.takeIf { it.isNotBlank() }
-        val retrySeconds = retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+        val retrySeconds = RetryAfter.parseSeconds(retryAfter)
         val known = parsed.code?.takeIf { it in KNOWN_CODES }
         val code = known ?: when {
             needsForce == true -> ApiErrorCode.NEEDS_FORCE

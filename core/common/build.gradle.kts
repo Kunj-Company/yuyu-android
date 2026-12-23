@@ -5,6 +5,9 @@ plugins {
 
 android {
     namespace = "com.twilighty.yuyu.core.common"
+    buildFeatures {
+        buildConfig = true
+    }
 }
 
 dependencies {

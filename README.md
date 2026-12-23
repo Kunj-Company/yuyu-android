@@ -101,7 +101,11 @@ The operator of the Yuyu server sets up the following.
 `fix/**`, on pull requests, and on `v*` tags. It runs the unit tests and lint,
 then builds the debug APK, the release APK and the release bundle (AAB), and
 uploads them as a `yuyu-<version>` artifact with a `SHA256SUMS.txt`, plus the
-test and lint reports.
+test and lint reports. It then checks that R8 kept everything the release APK
+creates by reflection (`scripts/verify-release-apk.sh`) and, except for
+releases, installs the release APK on an emulator and fails on any crash while
+it opens deep links, rotates, recreates and restores the app
+(`scripts/smoke-test.sh`; both scripts also run locally against any APK).
 
 - **Newest build:** every push to `main` refreshes the `latest` pre-release on
   the [Releases page](https://github.com/twilighty-abhi/yuyu-android/releases).
