@@ -51,8 +51,9 @@ object NetworkModule {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-            // A call that can't finish in this time fails as "offline" rather than hanging a spinner.
-            .callTimeout(90, TimeUnit.SECONDS)
+            // No total call timeout: the per-read timeout already ends a stalled call, and the
+            // offline guest list is one large response that must be allowed to finish on a slow
+            // but working connection. The token refresh keeps its pre-existing timeouts.
             .addInterceptor(UncheckedExceptionInterceptor())
             .addInterceptor(RetryInterceptor())
             .addInterceptor(baseUrlInterceptor)
@@ -83,7 +84,7 @@ object NetworkModule {
     @Singleton
     @StreamingClient
     fun providesStreamingClient(@AuthedClient client: OkHttpClient): OkHttpClient =
-        client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).callTimeout(0, TimeUnit.MILLISECONDS).cache(null).build()
+        client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).cache(null).build()
 
     @Provides
     @Singleton

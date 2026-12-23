@@ -4,23 +4,32 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.random.Random
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import retrofit2.Invocation
 
 /**
- * Retries idempotent reads (`GET`/`HEAD`) a few times when the server is
- * briefly unavailable: 502/503/504, or 429 with a short `Retry-After`. It waits
- * for `Retry-After` when given (seconds or an HTTP date), otherwise backs off
- * exponentially. It never retries writes (a check-in or registration must not
- * be sent twice), other 4xx answers, event streams, or a call that was cancelled,
- * and it gives up when the server asks to wait longer than [maxWaitMillis]: that
- * answer reaches the caller, which shows "Try again shortly".
+ * Retries the app's own idempotent API reads (`GET`/`HEAD` made through Retrofit)
+ * a few times when the server is briefly unavailable: 502/503/504, or 429 with a
+ * short `Retry-After`. It waits for `Retry-After` when given (seconds or an HTTP
+ * date), otherwise backs off exponentially with ±50 % jitter so phones at one
+ * venue don't all come back on the same beat after a restart.
+ *
+ * It never retries writes (a check-in or registration must not be sent twice),
+ * other 4xx answers, event streams, image loads (Coil has its own policy, and a
+ * screen of images would multiply the load), or a cancelled call. The wait runs
+ * on the call's OkHttp thread, so it is kept short ([maxWaitMillis], 3 s) and is
+ * cut off as soon as the call is cancelled; a longer `Retry-After` is returned to
+ * the caller, which shows "Try again shortly".
  */
 class RetryInterceptor(
     private val maxRetries: Int = DEFAULT_MAX_RETRIES,
     private val baseDelayMillis: Long = DEFAULT_BASE_DELAY_MILLIS,
     private val maxWaitMillis: Long = DEFAULT_MAX_WAIT_MILLIS,
+    private val isApiCall: (Request) -> Boolean = { it.tag(Invocation::class.java) != null },
+    private val jitter: () -> Double = { Random.nextDouble(0.5, 1.5) },
     private val sleeper: (Long) -> Unit = { Thread.sleep(it) },
     private val clock: () -> Long = System::currentTimeMillis,
 ) : Interceptor {
@@ -37,29 +46,42 @@ class RetryInterceptor(
                 retryAfter != null -> retryAfter
                 // A 429 without Retry-After is a deliberate refusal, not a blip.
                 response.code == 429 -> return response
-                else -> baseDelayMillis shl attempt
+                else -> ((baseDelayMillis shl attempt) * jitter()).toLong()
             }
             if (wait > maxWaitMillis || chain.call().isCanceled()) return response
             response.close()
-            try {
-                sleeper(wait)
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw InterruptedIOException("Retry wait interrupted")
-            }
-            if (chain.call().isCanceled()) throw IOException("Canceled")
+            waitUnlessCancelled(chain, wait)
             attempt++
         }
     }
 
+    /** Sleeps in short slices so a cancelled call frees its thread within [SLICE_MILLIS]. */
+    private fun waitUnlessCancelled(chain: Interceptor.Chain, millis: Long) {
+        var left = millis
+        try {
+            while (left > 0) {
+                if (chain.call().isCanceled()) throw IOException("Canceled")
+                val step = minOf(left, SLICE_MILLIS)
+                sleeper(step)
+                left -= step
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("Retry wait interrupted")
+        }
+        if (chain.call().isCanceled()) throw IOException("Canceled")
+    }
+
     private fun isRetryable(request: Request): Boolean =
         (request.method == "GET" || request.method == "HEAD") &&
-            request.header("Accept")?.contains("text/event-stream") != true
+            request.header("Accept")?.contains("text/event-stream") != true &&
+            isApiCall(request)
 
     companion object {
         const val DEFAULT_MAX_RETRIES = 2
         const val DEFAULT_BASE_DELAY_MILLIS = 500L
-        const val DEFAULT_MAX_WAIT_MILLIS = 5_000L
+        const val DEFAULT_MAX_WAIT_MILLIS = 3_000L
+        const val SLICE_MILLIS = 100L
         val RETRY_STATUSES = setOf(429, 502, 503, 504)
     }
 }

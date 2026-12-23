@@ -1,5 +1,6 @@
 package com.twilighty.yuyu.core.network
 
+import com.twilighty.yuyu.core.common.diagnostics.UnexpectedFailures
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.network.error.ApiErrorParser
@@ -7,6 +8,7 @@ import com.twilighty.yuyu.core.network.error.rawCall
 import com.twilighty.yuyu.core.network.interceptor.RetryAfter
 import com.twilighty.yuyu.core.network.interceptor.RetryInterceptor
 import com.twilighty.yuyu.core.network.interceptor.UncheckedExceptionInterceptor
+import com.twilighty.yuyu.core.network.interceptor.UnexpectedCallException
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -32,13 +34,25 @@ class ResilienceInterceptorsTest {
     private val server = MockWebServer()
     private val sleeps = mutableListOf<Long>()
 
+    private val wasStrict = UnexpectedFailures.strict
+
     @Before
-    fun setUp() = server.start()
+    fun setUp() {
+        server.start()
+        // Exercise the release behaviour; debug builds crash on purpose (see strictModeLetsBugsThrough).
+        UnexpectedFailures.strict = false
+    }
 
     @After
-    fun tearDown() = server.close()
+    fun tearDown() {
+        server.close()
+        UnexpectedFailures.strict = wasStrict
+    }
 
-    private fun client(retry: RetryInterceptor = RetryInterceptor(sleeper = { sleeps += it })) = OkHttpClient.Builder()
+    private fun retry(isApiCall: (Request) -> Boolean = { true }) =
+        RetryInterceptor(isApiCall = isApiCall, jitter = { 1.0 }, sleeper = { sleeps += it })
+
+    private fun client(retry: RetryInterceptor = retry()) = OkHttpClient.Builder()
         .addInterceptor(UncheckedExceptionInterceptor())
         .addInterceptor(retry)
         .readTimeout(5, TimeUnit.SECONDS)
@@ -59,7 +73,26 @@ class ResilienceInterceptorsTest {
         server.enqueue(status(200))
         get().use { assertEquals(200, it.code) }
         assertEquals(3, server.requestCount)
-        assertEquals(listOf(500L, 1_000L), sleeps)
+        assertEquals(1_500L, sleeps.sum())
+        // Waits are sliced so a cancelled call frees its thread quickly.
+        assertTrue(sleeps.all { it <= RetryInterceptor.SLICE_MILLIS })
+    }
+
+    @Test
+    fun backoffIsJittered() {
+        server.enqueue(status(503))
+        server.enqueue(status(200))
+        val jittered = RetryInterceptor(isApiCall = { true }, jitter = { 1.5 }, sleeper = { sleeps += it })
+        get(client(jittered)).use { assertEquals(200, it.code) }
+        assertEquals(750L, sleeps.sum())
+    }
+
+    @Test
+    fun onlyTheAppsApiCallsAreRetriedNotImages() {
+        // Retrofit tags its requests with an Invocation; Coil's image loads have none.
+        server.enqueue(status(503))
+        get(client(RetryInterceptor(sleeper = { sleeps += it }))).use { assertEquals(503, it.code) }
+        assertEquals(1, server.requestCount)
     }
 
     @Test
@@ -74,9 +107,9 @@ class ResilienceInterceptorsTest {
         server.enqueue(status(429, retryAfter = "2"))
         server.enqueue(status(200))
         get().use { assertEquals(200, it.code) }
-        assertEquals(listOf(2_000L), sleeps)
+        assertEquals(2_000L, sleeps.sum())
 
-        server.enqueue(status(429, retryAfter = "120"))
+        server.enqueue(status(429, retryAfter = "4"))
         get().use { assertEquals(429, it.code) }
         assertEquals(3, server.requestCount)
     }
@@ -141,9 +174,27 @@ class ResilienceInterceptorsTest {
     }
 
     @Test
-    fun unexpectedRuntimeFailuresInACallAreReportedNotThrown() = runTest {
-        val result = rawCall<String> { throw IllegalStateException("Response body was null") }
-        assertTrue((result as AppResult.Failure).error is AppError.Unknown)
+    fun aBugInTheStackIsAnAppErrorNotOffline() = runTest {
+        // The door treats Network as "offline" (local admission, sync retries forever): a bug must not look like that.
+        val guarded = rawCall<String> { throw UnexpectedCallException(IllegalStateException("boom")) }
+        assertTrue((guarded as AppResult.Failure).error is AppError.Unknown)
+        val runtime = rawCall<String> { throw IllegalStateException("Response body was null") }
+        assertTrue((runtime as AppResult.Failure).error is AppError.Unknown)
+        val offline = rawCall<String> { throw java.net.ConnectException("refused") }
+        assertTrue((offline as AppResult.Failure).error is AppError.Network)
+    }
+
+    @Test
+    fun strictModeLetsBugsThrough() = runTest {
+        UnexpectedFailures.strict = true
+        val crashing = OkHttpClient.Builder()
+            .addInterceptor(UncheckedExceptionInterceptor())
+            .addInterceptor { throw IllegalStateException("boom") }
+            .build()
+        val thrown = runCatching { crashing.newCall(Request.Builder().url(server.url("/")).build()).execute() }.exceptionOrNull()
+        assertTrue(thrown is IllegalStateException)
+        val fromGuard = runCatching { rawCall<String> { throw IllegalStateException("bug") } }.exceptionOrNull()
+        assertTrue(fromGuard is IllegalStateException)
     }
 
     @Test
