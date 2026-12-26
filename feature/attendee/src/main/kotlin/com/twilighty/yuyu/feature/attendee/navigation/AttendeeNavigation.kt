@@ -1,14 +1,17 @@
 package com.twilighty.yuyu.feature.attendee.navigation
 
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
 import androidx.navigation.toRoute
+import com.twilighty.yuyu.feature.attendee.agenda.MyAgendaRoute as MyAgendaScreenRoute
 import com.twilighty.yuyu.feature.attendee.discover.DiscoverRoute as DiscoverScreenRoute
 import com.twilighty.yuyu.feature.attendee.event.EventDetailRoute as EventDetailScreenRoute
 import com.twilighty.yuyu.feature.attendee.feedback.FeedbackRoute as FeedbackScreenRoute
+import com.twilighty.yuyu.feature.attendee.following.FollowingRoute as FollowingScreenRoute
 import com.twilighty.yuyu.feature.attendee.register.RegisterRoute as RegisterScreenRoute
 import com.twilighty.yuyu.feature.attendee.ticket.TicketRoute as TicketScreenRoute
 import com.twilighty.yuyu.feature.attendee.tickets.MyTicketsRoute as MyTicketsScreenRoute
@@ -62,6 +65,28 @@ data class FeedbackRoute(val orgSlug: String, val eventSlug: String, val ticketT
     override fun toString(): String = "FeedbackRoute(orgSlug=$orgSlug, eventSlug=$eventSlug, ticket=${ticketToken != null})"
 }
 
+/**
+ * "My agenda" for one registration (contract 1.8.0): the sessions starred on
+ * the event's programme at live times. Opened from the ticket and the event
+ * page, which pass what the screen shows before it loads.
+ */
+@Serializable
+data class MyAgendaRoute(
+    val rsvpId: String,
+    val orgSlug: String,
+    val eventSlug: String,
+    val eventTitle: String,
+    val timezone: String,
+)
+
+/** Account → Following: the organisations this account follows (contract 1.10.0 server release). */
+@Serializable
+data object FollowingRoute
+
+fun NavController.navigateToMyAgenda(route: MyAgendaRoute) = navigate(route) { launchSingleTop = true }
+
+fun NavController.navigateToFollowing() = navigate(FollowingRoute) { launchSingleTop = true }
+
 fun NavController.navigateToDiscover(query: String? = null, builder: NavOptionsBuilder.() -> Unit = {}) =
     navigate(DiscoverRoute(query), builder)
 
@@ -103,6 +128,7 @@ fun NavGraphBuilder.attendeeGraph(navController: NavController) {
                 onRegister = { navController.navigateToRegister(route.orgSlug, route.eventSlug) },
                 onOpenTicket = { navController.navigateToTicket(it) { launchSingleTop = true } },
                 onFeedback = { navController.navigateToFeedback(route.orgSlug, route.eventSlug) },
+                onOpenAgenda = navController::navigateToMyAgenda,
             )
         }
         composable<RegisterRoute> {
@@ -121,7 +147,24 @@ fun NavGraphBuilder.attendeeGraph(navController: NavController) {
             TicketScreenRoute(
                 onBack = navController::popBackStack,
                 onOpenEvent = { org, event -> navController.navigateToEventDetail(org, event) { launchSingleTop = true } },
+                onOpenAgenda = navController::navigateToMyAgenda,
             )
+        }
+        composable<MyAgendaRoute> { entry ->
+            val route = entry.toRoute<MyAgendaRoute>()
+            MyAgendaScreenRoute(
+                onBack = navController::popBackStack,
+                onOpenEvent = {
+                    // Opened from that event's page: go back to it rather than stacking a second copy.
+                    val previous = navController.previousBackStackEntry
+                    val fromEvent = previous?.destination?.hasRoute<EventDetailRoute>() == true &&
+                        previous.toRoute<EventDetailRoute>().let { it.orgSlug == route.orgSlug && it.eventSlug == route.eventSlug }
+                    if (fromEvent) navController.popBackStack() else navController.navigateToEventDetail(route.orgSlug, route.eventSlug)
+                },
+            )
+        }
+        composable<FollowingRoute> {
+            FollowingScreenRoute(onBack = navController::popBackStack)
         }
         feedbackScreen(navController)
     }

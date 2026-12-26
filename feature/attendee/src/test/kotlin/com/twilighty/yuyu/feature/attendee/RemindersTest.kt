@@ -100,7 +100,7 @@ class RemindersTest {
     // ---- My tickets: refresh → reminders + permission rationale --------------------------------
 
     private fun viewModel(work: FakeReminderWork, prefs: FakeReminderPreferences, permission: FakeNotificationPermission, me: FakeMeRepository) =
-        MyTicketsViewModel(me, ReminderScheduler(work), prefs, permission, FakeCertificateStore())
+        MyTicketsViewModel(me, ReminderScheduler(work), prefs, permission, FakeCertificateStore(), FakeMyTeamRepository())
 
     private fun futureRegistrations(): RegistrationsDto = fixture // events in 2030
 

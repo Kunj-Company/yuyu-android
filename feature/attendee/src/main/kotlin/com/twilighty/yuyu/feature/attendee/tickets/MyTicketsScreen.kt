@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WorkspacePremium
@@ -55,6 +58,7 @@ import com.twilighty.yuyu.core.designsystem.component.SectionHeader
 import com.twilighty.yuyu.core.designsystem.component.YuyuButton
 import com.twilighty.yuyu.core.designsystem.component.YuyuButtonVariant
 import com.twilighty.yuyu.core.designsystem.component.YuyuCard
+import com.twilighty.yuyu.core.designsystem.component.YuyuChip
 import com.twilighty.yuyu.core.designsystem.component.YuyuIconButton
 import com.twilighty.yuyu.core.designsystem.component.YuyuSnackbarHost
 import com.twilighty.yuyu.core.designsystem.component.YuyuSwitchRow
@@ -65,12 +69,14 @@ import com.twilighty.yuyu.core.designsystem.theme.YuyuRadius
 import com.twilighty.yuyu.core.designsystem.theme.YuyuSpacing
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
 import com.twilighty.yuyu.core.network.model.CertificateDto
+import com.twilighty.yuyu.core.network.model.MyTeamDto
 import com.twilighty.yuyu.core.network.model.RegistrationDto
 import com.twilighty.yuyu.feature.attendee.common.EventDateBlock
 import com.twilighty.yuyu.feature.attendee.common.RsvpStatusChip
 import com.twilighty.yuyu.feature.attendee.common.eventWhen
 import com.twilighty.yuyu.feature.attendee.common.listItemMotion
 import com.twilighty.yuyu.feature.attendee.common.venueLabel
+import com.twilighty.yuyu.feature.attendee.ticket.teamRoleLabel
 
 @Composable
 internal fun MyTicketsRoute(
@@ -251,7 +257,7 @@ private fun TicketsList(
         if (state.upcoming.isNotEmpty()) {
             motionItem("upcoming-header") { SectionHeader("Upcoming") }
             state.upcoming.forEach { reg ->
-                motionItem("u-" + reg.rsvpId) { RegistrationCard(reg, onOpenRegistration, onOpenEvent, onAskCancel) }
+                motionItem("u-" + reg.rsvpId) { RegistrationCard(reg, onOpenRegistration, onOpenEvent, onAskCancel, team = state.teams[reg.rsvpId] ?: reg.team) }
             }
             motionItem("reminders") {
                 YuyuSwitchRow(
@@ -265,7 +271,7 @@ private fun TicketsList(
         if (state.past.isNotEmpty()) {
             motionItem("past-header") { SectionHeader("Past") }
             state.past.forEach { reg ->
-                motionItem("p-" + reg.rsvpId) { RegistrationCard(reg, onOpenRegistration, onOpenEvent, onAskCancel, past = true) }
+                motionItem("p-" + reg.rsvpId) { RegistrationCard(reg, onOpenRegistration, onOpenEvent, onAskCancel, past = true, team = state.teams[reg.rsvpId] ?: reg.team) }
             }
         }
         if (state.certificates.isNotEmpty()) {
@@ -308,6 +314,7 @@ private fun OfflineBanner() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RegistrationCard(
     reg: RegistrationDto,
@@ -315,6 +322,7 @@ private fun RegistrationCard(
     onOpenEvent: (RegistrationDto) -> Unit,
     onAskCancel: (RegistrationDto) -> Unit,
     past: Boolean = false,
+    team: MyTeamDto? = null,
 ) {
     val c = YuyuTheme.colors
     val event = reg.event
@@ -343,8 +351,10 @@ private fun RegistrationCard(
                 )
                 event.venueLabel()?.let { Text(it, style = YuyuTheme.typography.caption, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Text(event.organisation.name, style = YuyuTheme.typography.caption, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     RsvpStatusChip(reg.status, reg.checkedInAt)
+                    // The team and the caller's role in it (members are on the ticket).
+                    if (team != null) YuyuChip("${team.name.ifBlank { "Team" }} · ${teamRoleLabel(team.role)}", icon = Icons.Outlined.Groups)
                 }
             }
         }

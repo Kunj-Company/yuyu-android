@@ -58,6 +58,8 @@ import com.twilighty.yuyu.feature.attendee.navigation.attendeeGraph
 import com.twilighty.yuyu.feature.attendee.navigation.navigateToDiscover
 import com.twilighty.yuyu.feature.attendee.navigation.navigateToEventDetail
 import com.twilighty.yuyu.feature.attendee.navigation.feedbackScreen
+import com.twilighty.yuyu.feature.attendee.following.FollowingAccountEntry
+import com.twilighty.yuyu.feature.attendee.navigation.navigateToFollowing
 import com.twilighty.yuyu.feature.attendee.navigation.navigateToFeedback
 import com.twilighty.yuyu.feature.attendee.navigation.navigateToTicket
 import com.twilighty.yuyu.feature.auth.navigation.AboutRoute
@@ -246,6 +248,7 @@ private fun SignedInApp(state: AppUiState, viewModel: AppViewModel) {
                 onOpenStation = { navController.navigateToOpenStation() },
                 onOpenAbout = { navController.navigate(AboutRoute) },
                 onBack = navController::popBackStack,
+                followingEntry = { FollowingAccountEntry(onOpen = navController::navigateToFollowing) },
             )
             if (BuildConfig.DEBUG) {
                 composable<DesignGalleryRoute> { DesignSystemGallery(onBack = navController::popBackStack) }
