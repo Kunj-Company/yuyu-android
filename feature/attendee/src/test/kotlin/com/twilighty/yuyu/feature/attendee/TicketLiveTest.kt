@@ -133,6 +133,8 @@ class TicketLiveTest {
         RecentTicketStore(),
         TicketLiveWatcher(events),
         CoroutineScope(dispatcher),
+        FakeMyTeamRepository(),
+        FakeAgendaRepository(),
     )
 
     @Test

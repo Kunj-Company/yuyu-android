@@ -8,6 +8,9 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 ## [Unreleased]
 
 ### Added
+- Teams: on a team event, your ticket shows your team, whether you lead it, how full it is and who's in it (the leader marked), with a link to manage the team on the website. Your registrations show the team too.
+- Personal agenda: when an event offers it, star sessions in the event's programme and see them under My agenda on your ticket and the event page, at their live times, soonest first, with clashes and delays marked. Your agenda opens offline too, and is removed from the phone when you sign out.
+- Follow organisers: a Follow button next to the organiser's name on event pages, and Account → Following to see the organisations you follow and unfollow them. If your email address isn't verified yet, we email you a link to confirm first.
 - Explore tab: discover and search public events, first in the bottom bar as on iOS.
 - About screen with what's new, the people who build Yuyu, and the version.
 - Schedule shows the hall each session is in and the event venue, with a map link.
