@@ -19,6 +19,7 @@ import com.twilighty.yuyu.feature.checkin.domain.SyncReportMapper
 import com.twilighty.yuyu.feature.checkin.flow.CheckInFlow
 import com.twilighty.yuyu.feature.checkin.flow.LookupState
 import com.twilighty.yuyu.feature.checkin.flow.SheetState
+import com.twilighty.yuyu.feature.checkin.walkin.OPEN_GUEST_KEY
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -163,6 +164,15 @@ class ScannerViewModel @Inject constructor(
             }
         }
         viewModelScope.launch { loadEvent() }
+        // Add walk-in found an existing registration for the email: open it here.
+        viewModelScope.launch {
+            savedStateHandle.getStateFlow<String?>(OPEN_GUEST_KEY, null).collect { rsvpId ->
+                if (rsvpId != null) {
+                    savedStateHandle[OPEN_GUEST_KEY] = null
+                    openGuest(rsvpId)
+                }
+            }
+        }
         viewModelScope.launch {
             val info = repository.rosterInfo(eventId)
             local.update { it.copy(rosterGeneratedAt = info.generatedAt, rosterCount = info.count) }
