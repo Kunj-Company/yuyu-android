@@ -16,6 +16,9 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - Check-in: event-group passes work with the offline guest list; a pass the saved list doesn't have asks for a connection instead of being turned away.
 - Check-in: events with separate check-in for each day show which day a result is for, and the offline guest list lets people in again on the next day.
 - Check-in: a note when a pass hasn't been through today's main entry (it never blocks entry).
+- Organisers: on team events, Guests has a Teams view. Filter teams by status (with counts), search by team or member name, see each team's size, leader and who has checked in, and approve, decline or give a place to a whole team. Tap a member to open their details.
+- Organisers: re-accept a declined guest from their details. The app says whether they got a place or joined the waitlist because the event is full.
+- Guests show their team on team events. Team members are managed in Teams, since a team's place changes as a whole.
 
 ### Changed
 - Certificates: when you type your email, a link to your certificate is emailed to your registration's address. When an event gives certificates only to guests who checked in, the app says so.
