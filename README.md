@@ -124,7 +124,7 @@ phone.
 | `:app` | `MainActivity` (splash, edge-to-edge, deep links), Hilt application, top-level navigation and bottom bar (Tickets, Organise, Account) |
 | `:core:common` | `AppResult`/`AppError`, dispatchers, `EventTimeFormatter` (event-timezone date styles), `AppearanceMode`, `AppBuildInfo` |
 | `:core:designsystem` | `YuyuTheme`, colour/type/spacing/radius/elevation/motion tokens, event accent maths (`AccentMath`, `EventAccentScope`), brand (`DotMark`, `DotLockup`, `DotFace`, `DotLoader`), components, bundled fonts, debug gallery |
-| `:core:network` | Retrofit APIs (`YuyuMobileApi`, `YuyuWebApi`, `StationApi`), DTOs for the whole contract, error envelope parsing, runtime base URL, bearer + refresh authenticator, SSE ticket client, station cookie-jar clients, Coil image loader |
+| `:core:network` | Retrofit APIs (`YuyuMobileApi`, `YuyuWebApi`, `StationApi`), DTOs for the whole contract, error envelope parsing, runtime base URL, bearer + refresh authenticator, SSE ticket client, station cookie-jar clients, Coil image loader, `ServerCapabilities` (which newer routes the server has) |
 | `:core:database` | Room: cached own tickets, offline check-in roster, offline check-in queue (schemas exported to `core/database/schemas`) |
 | `:core:data` | Repositories (Auth, Me, PublicEvents, OrganiserEvents, Guests, CheckIn, Station, Broadcasts, DayOf), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker |
 | `:feature:auth` | Server setup, sign-in (email/password, two-step code, Google), Account |
@@ -163,5 +163,10 @@ Shared Gradle setup lives in `build-logic/` (convention plugins
 - **Contract changes**: copy the new fixtures into
   `core/network/src/test/resources/fixtures/`; `FixtureContractTest` decodes
   every fixture strictly, so DTO drift fails the build.
+- **Features newer than the server**: routes from contract 1.7.0 on (walk-ins,
+  agenda, check-in lists and rooms, following, push devices) answer 404 on
+  older servers, the same body as an unknown id. Before showing such a
+  feature, ask `ServerCapabilities.check(MobileFeature.…)` in `:core:network`
+  and hide it unless the answer is `SUPPORTED`.
 - Branch per feature (`feat/<name>`), merge back with `--no-ff`, and run the
   four Gradle commands above before merging.
