@@ -73,10 +73,12 @@ import com.twilighty.yuyu.feature.checkin.ui.KeepScreenOn
 import com.twilighty.yuyu.feature.checkin.ui.RecentCheckIns
 import com.twilighty.yuyu.feature.checkin.ui.ResultFeedback
 import com.twilighty.yuyu.feature.checkin.ui.ResultSheetContent
+import com.twilighty.yuyu.feature.checkin.walkin.WalkInEntry
 
 @Composable
 internal fun ScannerScreen(
     onBack: () -> Unit,
+    onAddWalkIn: () -> Unit = {},
     onChooseTarget: (CheckInTarget) -> Unit = {},
     viewModel: ScannerViewModel = hiltViewModel(),
 ) {
@@ -88,7 +90,11 @@ internal fun ScannerScreen(
     KeepScreenOn()
     ResultFeedback(viewModel.feedback)
     LaunchedEffect(lifecycle, viewModel) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.pollStats() }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Back from Add walk-in (or any other screen): show the new count straight away.
+            viewModel.refreshStats()
+            viewModel.pollStats()
+        }
     }
     LaunchedEffect(state.message) {
         val message = state.message ?: return@LaunchedEffect
@@ -141,6 +147,7 @@ internal fun ScannerScreen(
                 fastMode = state.fastMode,
                 onFastModeChange = viewModel::setFastMode,
             )
+            WalkInEntry(onAddWalkIn)
             // Keep the last report while it animates out after "Done".
             var lastReport by remember { mutableStateOf(state.syncReport) }
             state.syncReport?.let { lastReport = it }

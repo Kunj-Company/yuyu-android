@@ -7,6 +7,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:forms"))
     implementation(libs.coil.compose)
     implementation(libs.zxing.core)
     implementation(libs.androidx.core.ktx)
