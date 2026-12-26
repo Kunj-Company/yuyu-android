@@ -29,7 +29,7 @@ data class ApiErrorBody(
 )
 
 /**
- * Mobile API error codes (docs/MOBILE_API.md "Conventions", contract 1.5.0).
+ * Mobile API error codes (docs/MOBILE_API.md "Conventions", contract 1.10.0).
  * Codes the app doesn't know yet are mapped from the HTTP status instead, so a
  * new code never crashes or hides the server's message.
  */
@@ -51,7 +51,11 @@ object ApiErrorCode {
     /** 409: check-in scan or preview of a valid event-group pass that isn't registered for this event. */
     const val NOT_REGISTERED = "NOT_REGISTERED"
 
-    /** 409 team and judging refusals (organiser and judge flows). */
+    /**
+     * 409 team, capacity and judging refusals (organiser, walk-in and judge
+     * flows). Parsed to `AppError.Conflict` with this `code`; CAPACITY_FULL
+     * also answers a walk-in on a full event (retry with overrideCapacity).
+     */
     const val TEAM_MEMBER = "TEAM_MEMBER"
     const val TEAM_INCOMPLETE = "TEAM_INCOMPLETE"
     const val CAPACITY_FULL = "CAPACITY_FULL"
@@ -60,6 +64,9 @@ object ApiErrorCode {
 
     /** 404: a project this judge may not score. */
     const val NOT_VISIBLE = "NOT_VISIBLE"
+
+    /** 409 (contract 1.9.0): a room-mode check-in when nothing is open in the room; the message names the next session. */
+    const val NO_SESSION = "NO_SESSION"
     const val INTERNAL_ERROR = "INTERNAL_ERROR"
 }
 

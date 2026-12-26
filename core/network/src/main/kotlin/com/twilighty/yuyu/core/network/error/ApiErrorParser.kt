@@ -73,17 +73,20 @@ object ApiErrorParser {
             ApiErrorCode.RATE_LIMITED -> AppError.RateLimited(message ?: "Too many attempts. Try again shortly.", retrySeconds)
             ApiErrorCode.TEAM_REQUIRED -> message?.let { AppError.TeamRequired(it) } ?: AppError.TeamRequired()
             ApiErrorCode.PASS_REQUIRED -> message?.let { AppError.PassRequired(it) } ?: AppError.PassRequired()
-            ApiErrorCode.NOT_REGISTERED -> AppError.Conflict(message ?: "This pass isn't registered for this event.")
-            ApiErrorCode.TEAM_MEMBER -> AppError.Conflict(message ?: "This registration belongs to a team. Change the whole team on the website.")
-            ApiErrorCode.TEAM_INCOMPLETE -> AppError.Conflict(message ?: "This team is below the event's minimum size.")
-            ApiErrorCode.CAPACITY_FULL -> AppError.Conflict(message ?: "There's no free place for this team.")
-            ApiErrorCode.JUDGING_CLOSED -> AppError.Conflict(message ?: "Judging isn't open.")
-            ApiErrorCode.INCOMPLETE_SCORES -> AppError.Conflict(message ?: "Score every criterion before submitting.")
-            ApiErrorCode.NOT_VISIBLE -> message?.let { AppError.NotFound(it) } ?: AppError.NotFound()
+            ApiErrorCode.NOT_REGISTERED -> conflict(code, message, "This pass isn't registered for this event.")
+            ApiErrorCode.TEAM_MEMBER -> conflict(code, message, "This registration belongs to a team. Change the whole team instead.")
+            ApiErrorCode.TEAM_INCOMPLETE -> conflict(code, message, "This team is below the event's minimum size.")
+            ApiErrorCode.CAPACITY_FULL -> conflict(code, message, "There's no free place left.")
+            ApiErrorCode.JUDGING_CLOSED -> conflict(code, message, "Judging isn't open.")
+            ApiErrorCode.INCOMPLETE_SCORES -> conflict(code, message, "Score every criterion before submitting.")
+            ApiErrorCode.NO_SESSION -> conflict(code, message, "Nothing is open for check-in in this room right now.")
+            ApiErrorCode.NOT_VISIBLE -> AppError.NotFound(message ?: "This submission isn't available to you.", code)
             ApiErrorCode.INTERNAL_ERROR -> message?.let { AppError.Server(it) } ?: AppError.Server()
             else -> message?.let { AppError.Unknown(it) } ?: AppError.Unknown()
         }
     }
+
+    private fun conflict(code: String?, message: String?, fallback: String) = AppError.Conflict(message ?: fallback, code)
 
     private val KNOWN_CODES = setOf(
         ApiErrorCode.INVALID_REQUEST, ApiErrorCode.UNAUTHENTICATED, ApiErrorCode.MFA_REQUIRED,
@@ -91,7 +94,7 @@ object ApiErrorParser {
         ApiErrorCode.CONFLICT, ApiErrorCode.NEEDS_FORCE, ApiErrorCode.RATE_LIMITED, ApiErrorCode.TEAM_REQUIRED,
         ApiErrorCode.PASS_REQUIRED, ApiErrorCode.NOT_REGISTERED, ApiErrorCode.TEAM_MEMBER, ApiErrorCode.TEAM_INCOMPLETE,
         ApiErrorCode.CAPACITY_FULL, ApiErrorCode.JUDGING_CLOSED, ApiErrorCode.INCOMPLETE_SCORES, ApiErrorCode.NOT_VISIBLE,
-        ApiErrorCode.INTERNAL_ERROR,
+        ApiErrorCode.NO_SESSION, ApiErrorCode.INTERNAL_ERROR,
     )
 
     private fun codeForStatus(status: Int): String? = when (status) {
