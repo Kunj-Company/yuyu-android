@@ -73,6 +73,14 @@ open_link "yuyu://Ab3dEf9"
 adb shell input keyevent KEYCODE_BACK
 check 2 "back"
 
+step "Notification taps"
+# A tapped push notification: ours (the app's own action) and one Android showed
+# itself (the launcher intent with the payload's data). No server: both open nothing.
+adb shell am start -W -n "$activity" -a com.twilighty.yuyu.action.OPEN_NOTIFICATION --es url /smoke-org/smoke-event --es kind event-message > /dev/null
+check 4 "notification tap"
+adb shell am start -W -n "$activity" --es url //evil.example/x --es kind event-message > /dev/null
+check 4 "notification tap with a foreign link"
+
 step "Configuration changes"
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1

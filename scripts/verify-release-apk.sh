@@ -29,7 +29,7 @@ has_class() {
   grep -qE "^C[[:space:]].*[[:space:]]$(printf '%s' "$1" | sed 's/[.$]/\\&/g')$" <<< "$dex"
 }
 
-# 1. Firebase-style component registrars (ML Kit) are named in the manifest and built by reflection.
+# 1. Firebase component registrars (ML Kit, Firebase Cloud Messaging) are named in the manifest and built by reflection.
 registrars="$(grep -oE 'com\.google\.firebase\.components:[A-Za-z0-9_.$]+' <<< "$manifest" | sed 's/^com\.google\.firebase\.components://' | sort -u)"
 if [ -z "$registrars" ]; then
   echo "FAIL: no ComponentRegistrar entries in the manifest (is ML Kit still a dependency?)"
@@ -45,7 +45,7 @@ for cls in $registrars; do
 done
 
 # 2. Components the system instantiates by name from the manifest.
-for cls in com.twilighty.yuyu.YuyuApplication com.twilighty.yuyu.MainActivity; do
+for cls in com.twilighty.yuyu.YuyuApplication com.twilighty.yuyu.MainActivity com.twilighty.yuyu.push.YuyuMessagingService; do
   if has_class "$cls" && has_constructor "$cls"; then
     echo "ok   $cls"
   else

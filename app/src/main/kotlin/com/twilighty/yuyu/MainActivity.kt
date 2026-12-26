@@ -19,6 +19,7 @@ import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
 import com.twilighty.yuyu.core.designsystem.util.openInBrowser
 import com.twilighty.yuyu.navigation.DeepLink
 import com.twilighty.yuyu.navigation.DeepLinkParser
+import com.twilighty.yuyu.push.PushLinks
 import com.twilighty.yuyu.ui.YuyuApp
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -59,6 +60,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        // A tapped push notification: its path opens on the signed-in server only.
+        PushLinks.tapFrom(intent)?.let {
+            viewModel.onNotificationTapped(it)
+            return
+        }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
         val webUrl = when (uri.scheme) {

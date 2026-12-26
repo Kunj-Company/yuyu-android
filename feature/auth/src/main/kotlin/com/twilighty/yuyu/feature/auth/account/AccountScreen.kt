@@ -59,6 +59,7 @@ import com.twilighty.yuyu.core.designsystem.motion.staggeredEntrance
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
 import com.twilighty.yuyu.core.designsystem.util.openInBrowser
 import com.twilighty.yuyu.feature.auth.google.clearGoogleCredentialState
+import com.twilighty.yuyu.feature.auth.notifications.NotificationsAccountSection
 import com.twilighty.yuyu.feature.auth.signin.WebPaths
 import kotlinx.coroutines.launch
 
@@ -71,6 +72,7 @@ fun AccountScreen(
     onOpenAbout: () -> Unit,
     /** The "Following" section, from `:feature:attendee`; emits nothing when the server has no following. */
     followingEntry: @Composable () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     viewModel: AccountViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,6 +135,8 @@ fun AccountScreen(
                 onSelect = { viewModel.setAppearance(AppearanceOptions[it]) },
                 modifier = Modifier.section("appearance", 1),
             )
+
+            NotificationsAccountSection(onOpen = onOpenNotifications)
 
             followingEntry()
 

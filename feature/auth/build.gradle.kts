@@ -11,6 +11,7 @@ dependencies {
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.activity.compose)
     implementation(libs.coil.compose)
 
     testImplementation(libs.androidx.datastore.preferences)

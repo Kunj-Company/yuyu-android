@@ -172,10 +172,17 @@ jobs:
         run: ./gradlew testDebugUnitTest lintDebug --stacktrace
 
       - name: Build APKs and bundle
+        # Optional Firebase settings turn on push notifications (README "Push
+        # notifications"). Unset secrets are empty, and the app is built without
+        # push, as before.
         env:
           YUYU_KEYSTORE_PASSWORD: ${{ secrets.YUYU_KEYSTORE_PASSWORD }}
           YUYU_KEY_ALIAS: ${{ secrets.YUYU_KEY_ALIAS }}
           YUYU_KEY_PASSWORD: ${{ secrets.YUYU_KEY_PASSWORD }}
+          YUYU_FIREBASE_PROJECT_ID: ${{ secrets.YUYU_FIREBASE_PROJECT_ID }}
+          YUYU_FIREBASE_APP_ID: ${{ secrets.YUYU_FIREBASE_APP_ID }}
+          YUYU_FIREBASE_API_KEY: ${{ secrets.YUYU_FIREBASE_API_KEY }}
+          YUYU_FIREBASE_SENDER_ID: ${{ secrets.YUYU_FIREBASE_SENDER_ID }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: >
@@ -185,9 +192,10 @@ jobs:
           --stacktrace
 
       - name: Verify the minified release APK
-        # R8 must keep everything created by reflection (ML Kit registrars, the
-        # application, activity and WorkManager workers): v0.1.0 crashed because
-        # it did not. Runs without signing secrets.
+        # R8 must keep everything created by reflection (ML Kit and Firebase
+        # registrars, the application, activity, messaging service and
+        # WorkManager workers): v0.1.0 crashed because it did not. Runs without
+        # signing secrets.
         run: bash scripts/verify-release-apk.sh app/build/outputs/apk/release/app-release.apk
 
       - name: Check release signature
@@ -221,6 +229,42 @@ jobs:
           name: yuyu-${{ steps.version.outputs.file_version }}
           path: dist/
           retention-days: 30
+
+      - name: Build a Firebase smoke-test APK
+        # Without the Firebase secrets, the release APK above has no push
+        # notifications, so an R8 problem in Firebase's start-up would only
+        # show once the secrets are set. This extra release build (never
+        # published, debug-signed) carries placeholder Firebase settings for
+        # the R8 check and the emulator smoke test.
+        if: steps.version.outputs.mode != 'release'
+        env:
+          FIREBASE_APP_ID: ${{ secrets.YUYU_FIREBASE_APP_ID }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          if [ -n "$FIREBASE_APP_ID" ]; then
+            echo "The release APK already has Firebase settings; no extra build needed."
+            exit 0
+          fi
+          YUYU_KEYSTORE_PATH= ./gradlew assembleRelease \
+            "-Pyuyu.versionCode=$VERSION_CODE" \
+            -PYUYU_FIREBASE_PROJECT_ID=yuyu-smoke-test \
+            -PYUYU_FIREBASE_APP_ID=1:000000000000:android:0000000000000000 \
+            -PYUYU_FIREBASE_API_KEY=AIzaSmokeTestPlaceholderKey000000000000 \
+            -PYUYU_FIREBASE_SENDER_ID=000000000000 \
+            --stacktrace
+          bash scripts/verify-release-apk.sh app/build/outputs/apk/release/app-release.apk
+          mkdir -p smoke
+          cp app/build/outputs/apk/release/app-release.apk smoke/yuyu-firebase-smoke-release.apk
+
+      - name: Upload the Firebase smoke-test APK
+        if: steps.version.outputs.mode != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ steps.version.outputs.file_version }}
+          path: smoke/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload test and lint reports
         if: always()
@@ -258,6 +302,14 @@ jobs:
           name: yuyu-${{ needs.build.outputs.file_version }}
           path: dist
 
+      - name: Download the Firebase smoke-test APK
+        # Only built when the Firebase secrets are absent.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: smoke-${{ needs.build.outputs.file_version }}
+          path: smoke
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -274,7 +326,10 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -no-snapshot
           disable-animations: true
           emulator-boot-timeout: 900
-          script: bash scripts/smoke-test.sh "$(ls dist/*-release.apk | head -n 1)"
+          # Then the Firebase smoke-test APK, when there is one (uninstall first: it may be signed differently).
+          script: |
+            bash scripts/smoke-test.sh "$(ls dist/*-release.apk | head -n 1)"
+            if ls smoke/*.apk > /dev/null 2>&1; then adb uninstall com.twilighty.yuyu || true; bash scripts/smoke-test.sh "$(ls smoke/*.apk | head -n 1)"; fi
 
   latest:
     name: Update "latest" pre-release

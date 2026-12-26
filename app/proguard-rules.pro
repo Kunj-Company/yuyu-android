@@ -23,6 +23,8 @@
 # but, under R8 full mode, not their no-arg constructors, so ML Kit never
 # registered and BarcodeScanning.getClient() threw a NullPointerException the
 # moment the check-in camera opened.
+# Firebase Cloud Messaging (push notifications) registers the same way, so this rule
+# covers it too; scripts/verify-release-apk.sh checks every registrar in the manifest.
 -keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
 
 # Google Identity (Credential Manager custom credential types).

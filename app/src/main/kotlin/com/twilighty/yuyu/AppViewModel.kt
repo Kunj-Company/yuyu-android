@@ -11,6 +11,8 @@ import com.twilighty.yuyu.core.data.repository.PublicEventsRepository
 import com.twilighty.yuyu.core.data.repository.SessionState
 import com.twilighty.yuyu.core.network.model.ShortLinkDto
 import com.twilighty.yuyu.navigation.DeepLink
+import com.twilighty.yuyu.push.PushLinks
+import com.twilighty.yuyu.push.PushTap
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -69,6 +72,15 @@ class AppViewModel @Inject constructor(
 
     fun onDeepLink(link: DeepLink) {
         pending.value = link
+    }
+
+    /** Opens a tapped notification's page, only on the server that is signed in now. */
+    fun onNotificationTapped(tap: PushTap) {
+        viewModelScope.launch {
+            val session = authRepository.sessionState.first { it !is SessionState.Loading }
+            val server = (session as? SessionState.SignedIn)?.server ?: return@launch
+            PushLinks.toDeepLink(tap, server)?.let(::onDeepLink)
+        }
     }
 
     fun consumeDeepLink() {
