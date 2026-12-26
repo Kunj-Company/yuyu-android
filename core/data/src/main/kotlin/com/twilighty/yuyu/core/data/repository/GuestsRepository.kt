@@ -28,6 +28,9 @@ interface GuestsRepository {
     suspend fun approve(orgSlug: String, eventId: String, rsvpId: String): AppResult<GuestDto>
     suspend fun reject(orgSlug: String, eventId: String, rsvpId: String): AppResult<GuestDto>
     suspend fun promote(orgSlug: String, eventId: String, rsvpId: String): AppResult<GuestDto>
+
+    /** Reverses a decline: the returned guest is CONFIRMED when there was room, otherwise WAITLISTED. */
+    suspend fun reaccept(orgSlug: String, eventId: String, rsvpId: String): AppResult<GuestDto>
     suspend fun add(orgSlug: String, eventId: String, name: String, email: String): AppResult<GuestDto>
 
     /** Returns the undo id for [restore] (offer it in an Undo snackbar). */
@@ -46,6 +49,7 @@ class GuestsRepositoryImpl @Inject constructor(
     override suspend fun approve(orgSlug: String, eventId: String, rsvpId: String) = apiCall { api.approveGuest(orgSlug, eventId, rsvpId) }
     override suspend fun reject(orgSlug: String, eventId: String, rsvpId: String) = apiCall { api.rejectGuest(orgSlug, eventId, rsvpId) }
     override suspend fun promote(orgSlug: String, eventId: String, rsvpId: String) = apiCall { api.promoteGuest(orgSlug, eventId, rsvpId) }
+    override suspend fun reaccept(orgSlug: String, eventId: String, rsvpId: String) = apiCall { api.reacceptGuest(orgSlug, eventId, rsvpId) }
     override suspend fun add(orgSlug: String, eventId: String, name: String, email: String) =
         apiCall { api.addGuest(orgSlug, eventId, AddGuestRequest(name.trim(), email.trim())) }
     override suspend fun delete(orgSlug: String, eventId: String, rsvpId: String): AppResult<String> =
