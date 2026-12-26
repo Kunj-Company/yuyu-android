@@ -30,7 +30,10 @@ data class GuestDetailUiState(
     val busy: Boolean = false,
     val error: String? = null,
     val confirmRemove: Boolean = false,
+    val confirmReaccept: Boolean = false,
     val message: String? = null,
+    /** One-shot: explain a TEAM_MEMBER refusal and offer Teams. */
+    val teamRefusal: TeamMemberRefusal? = null,
     /** Latest server copy of the guest, for the list to reconcile. */
     val updated: GuestDto? = null,
     val removed: RemovedGuest? = null,
@@ -43,10 +46,35 @@ data class GuestDetailUiState(
         get() = canCheckIn && guest?.status == RsvpStatus.CONFIRMED && guest.checkedInAt == null
 }
 
-internal fun GuestDetailDto.toGuest() = GuestDto(rsvpId, displayName, email, status, checkedInAt, registeredAt, isGuest)
+internal fun GuestDetailDto.toGuest() = GuestDto(
+    rsvpId = rsvpId,
+    displayName = displayName,
+    email = email,
+    status = status,
+    checkedInAt = checkedInAt,
+    registeredAt = registeredAt,
+    isGuest = isGuest,
+    teamName = teamName,
+    dayCheckIns = dayCheckIns,
+    firstCheckedInAt = firstCheckedInAt,
+)
 
-private fun GuestDetailDto.merge(g: GuestDto) =
-    copy(displayName = g.displayName, email = g.email, status = g.status, checkedInAt = g.checkedInAt, registeredAt = g.registeredAt, isGuest = g.isGuest)
+private fun GuestDetailDto.merge(g: GuestDto) = copy(
+    displayName = g.displayName,
+    email = g.email,
+    status = g.status,
+    checkedInAt = g.checkedInAt,
+    registeredAt = g.registeredAt,
+    isGuest = g.isGuest,
+    teamName = g.teamName ?: teamName,
+)
+
+/** What re-accepting [name] did, from the returned status. */
+internal fun reacceptMessage(name: String, status: String): String = when (status) {
+    RsvpStatus.CONFIRMED -> "$name is re-accepted and going. They've been emailed their ticket."
+    RsvpStatus.WAITLISTED -> "$name is re-accepted. The event is full, so they're on the waitlist and have been told."
+    else -> "$name is re-accepted."
+}
 
 @HiltViewModel
 class GuestDetailViewModel @Inject constructor(
@@ -115,11 +143,54 @@ class GuestDetailViewModel @Inject constructor(
                         updated = result.data,
                         message = successMessage,
                     )
-                    is AppResult.Failure -> it.copy(busy = false, guest = previous, message = result.error.message)
+                    is AppResult.Failure -> if (result.error.isTeamMember) {
+                        it.copy(busy = false, guest = previous, teamRefusal = TeamMemberRefusal(previous.displayName, previous.teamName))
+                    } else {
+                        it.copy(busy = false, guest = previous, message = result.error.message)
+                    }
                 }
             }
         }
     }
+
+    /** Re-accept asks first: it emails the guest. Only for a declined solo guest, for organisation admins. */
+    fun askReaccept(show: Boolean) {
+        if (show && !state.value.actions.reaccept) return
+        state.update { it.copy(confirmReaccept = show) }
+    }
+
+    /**
+     * Reverses a decline. The server confirms the guest when there is room and
+     * waitlists them otherwise, so the message follows the returned status.
+     */
+    fun confirmReaccept() {
+        val previous = state.value.guest ?: return
+        if (state.value.busy || !state.value.actions.reaccept) {
+            state.update { it.copy(confirmReaccept = false) }
+            return
+        }
+        state.update { it.copy(confirmReaccept = false, busy = true) }
+        viewModelScope.launch {
+            val result = guestsRepository.reaccept(orgSlug, eventId, rsvpId)
+            state.update {
+                when (result) {
+                    is AppResult.Success -> it.copy(
+                        busy = false,
+                        guest = (it.guest ?: previous).merge(result.data),
+                        updated = result.data,
+                        message = reacceptMessage(previous.displayName, result.data.status),
+                    )
+                    is AppResult.Failure -> if (result.error.isTeamMember) {
+                        it.copy(busy = false, teamRefusal = TeamMemberRefusal(previous.displayName, previous.teamName))
+                    } else {
+                        it.copy(busy = false, message = result.error.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun teamRefusalShown() = state.update { it.copy(teamRefusal = null) }
 
     fun checkIn() {
         val guest = state.value.guest ?: return
