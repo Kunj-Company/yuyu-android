@@ -9,7 +9,7 @@ adding walk-ins on servers that support it, and check-in lists, sessions and
 rooms), guests and teams,
 emails, the programme with speakers and live countdowns (saved for offline
 use, for everyone on the organising team), live programme delays and closing
-sign-ups, and scoring hackathon projects for judges; and push notifications when the server sends them.
+sign-ups, and scoring hackathon projects for judges; and notifications when the server sends them.
 
 The app talks to the Yuyu mobile API (`/api/mobile/v1`). The contract lives in
 [`docs/MOBILE_API.md`](docs/MOBILE_API.md) and
@@ -42,50 +42,39 @@ App Links are verified for one web host, `yuyu.idliapps.com` by default. Build
 for another host with `-Pyuyu.appLinkHost=events.example.org` (see
 [Setting up a Yuyu server for the app](#setting-up-a-yuyu-server-for-the-app)).
 
-## Push notifications
+## Notifications
 
-Push notifications (contract 1.10.0, `me/push-devices`) come through Firebase
-Cloud Messaging and are **optional at build time**: the app reads the
-Firebase settings from Gradle properties or environment variables of these
-names, and no `google-services.json` is committed or needed.
+The app **pulls** its notifications from the Yuyu server: there is no
+Firebase Cloud Messaging or other push service, and nothing to set up
+at build time. The server queues a message for each of the account's devices
+(`me/push-devices`); an Android phone registers as a device without a token
+and fetches its queue (provisional contract 1.11.0,
+`GET me/push-devices/:deviceId/messages`, then
+`POST me/push-devices/:deviceId/messages/ack`). On a Yuyu server, a super
+admin turns on the Android app channel in the push notification settings;
+servers without the messages route show "Not on this server yet" in Account →
+Notifications.
 
-| Setting | Value |
-| --- | --- |
-| `YUYU_FIREBASE_PROJECT_ID` | Firebase project ID |
-| `YUYU_FIREBASE_APP_ID` | App ID of the project's Android app for `com.twilighty.yuyu` (`1:…:android:…`) |
-| `YUYU_FIREBASE_API_KEY` | The project's Web API key |
-| `YUYU_FIREBASE_SENDER_ID` | Project number (sender ID) |
-
-```sh
-./gradlew assembleRelease -PYUYU_FIREBASE_PROJECT_ID=yuyu-app-12345 \
-  -PYUYU_FIREBASE_APP_ID=1:123456789012:android:0123456789abcdef \
-  -PYUYU_FIREBASE_API_KEY=AIza… -PYUYU_FIREBASE_SENDER_ID=123456789012
-```
-
-(or put them in `~/.gradle/gradle.properties`, or export them). Without all
-four, the app builds and runs as before; Account → Notifications then says
-that this build doesn't support notifications. CI takes them from repository
-secrets of the same names ([`docs/RELEASING.md`](docs/RELEASING.md)).
-
-To set it up once: create a Firebase project, add an Android app with package
-`com.twilighty.yuyu`, and copy the four values from its `google-services.json`
-(`project_info.project_id`, `client_info.mobilesdk_app_id`,
-`api_key.current_key`, `project_info.project_number`). Then, on **each Yuyu
-server**, a super admin pastes that project's service account key file
-(Firebase console → Project settings → Service accounts → Generate new private
-key) in **Super admin → Settings → Push notifications → Android app** and
-turns the Android channel on. A phone's token belongs to one Firebase project,
-so every Yuyu server must use the service account of the project the app is
-built with.
-
-In the app, the phone registers after every sign-in, on each start with a
-session and whenever Firebase renews its token, and only when the server has
-the Android channel on. Android 13+ asks for the notification permission once,
-after the first registration. Signing out deletes the phone's token (the
-server deletes the device with the session). Notifications have one Android
-channel per category; tapping one opens its page in the app (tickets, event
-pages, feedback, Tickets, Account → Notifications) or in the browser, and only
-for the signed-in server.
+- **Registering.** After every sign-in and on each start with a session, when
+  the server has the route and its Android channel is on. The server binds the
+  device to the app session and returns the same device when asked again.
+- **Fetching.** About every minute while the app is in the foreground (and at
+  once when it opens or comes back), and every 15 minutes in the background
+  through WorkManager (only with a connection; Android may run it later while
+  the phone is idle or the app is battery-restricted). Errors back off and the
+  server's `Retry-After` is honoured. Nothing is fetched without a session.
+- **Showing.** Each message becomes a local notification on its category's
+  channel (`essential` interrupts), with the message's `tag` so a repeat
+  replaces the earlier one. Delivery is at least once, so the ids already
+  shown are remembered until they expire and never shown twice; expired
+  messages aren't shown. Every fetched message is acknowledged, also when
+  Android's notification permission is off, so the queue doesn't build up.
+- **Tapping** opens the message's page in the app (tickets, event pages,
+  feedback, Tickets, Account → Notifications) or in the browser, and only for
+  the server it was fetched from while that server is signed in.
+- **Signing out** or changing server cancels the background fetch and forgets
+  the device (the server deletes it with the session). Android 13+ asks for the
+  notification permission once, after the first registration.
 
 ## Connecting to a local Yuyu
 
@@ -169,12 +158,12 @@ phone.
 
 | Module | What it holds |
 |---|---|
-| `:app` | `MainActivity` (splash, edge-to-edge, deep links), Hilt application, top-level navigation and bottom bar (Tickets, Organise, Account), push notifications (`push/`: Firebase set-up, messaging service, channels, notification taps) |
+| `:app` | `MainActivity` (splash, edge-to-edge, deep links), Hilt application, top-level navigation and bottom bar (Tickets, Organise, Account), notifications (`push/`: posting pulled messages, channels, notification taps, the foreground fetch loop) |
 | `:core:common` | `AppResult`/`AppError`, dispatchers, `EventTimeFormatter` (event-timezone date styles), `AppearanceMode`, `AppBuildInfo` |
 | `:core:designsystem` | `YuyuTheme`, colour/type/spacing/radius/elevation/motion tokens, event accent maths (`AccentMath`, `EventAccentScope`), brand (`DotMark`, `DotLockup`, `DotFace`, `DotLoader`), components, bundled fonts, debug gallery |
 | `:core:network` | Retrofit APIs (`YuyuMobileApi`, `YuyuWebApi`, `StationApi`), DTOs for the whole contract, error envelope parsing, runtime base URL, bearer + refresh authenticator, SSE ticket client, station cookie-jar clients, Coil image loader, `ServerCapabilities` (which newer routes the server has) |
 | `:core:database` | Room: cached own tickets, offline check-in roster, offline check-in queue (schemas exported to `core/database/schemas`) |
-| `:core:data` | Repositories (Auth, Me, MyTeam, Agenda, Following, PublicEvents, OrganiserEvents, Guests, Teams, CheckIn, CheckInLists, WalkIn, Station, Broadcasts, DayOf, Judging, Push), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker, push registration (`PushRegistrar`) |
+| `:core:data` | Repositories (Auth, Me, MyTeam, Agenda, Following, PublicEvents, OrganiserEvents, Guests, Teams, CheckIn, CheckInLists, WalkIn, Station, Broadcasts, DayOf, Judging, Push), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker, notifications (`push/`: registration, fetch → show → acknowledge, the periodic fetch worker) |
 | `:core:forms` | Registration questions as a Compose form (`DynamicForm`, all ten field types) with the server's validation and "show only if" rules (`FormLogic`), shared by registration, feedback and Add walk-in |
 | `:feature:auth` | Server setup, sign-in (email/password, two-step code, Google), Account, Account → Notifications |
 | `:feature:attendee` | My tickets, discover, event page, registration, live ticket with team, personal agenda, following organisations, feedback |
@@ -214,8 +203,8 @@ Shared Gradle setup lives in `build-logic/` (convention plugins
   `core/network/src/test/resources/fixtures/`; `FixtureContractTest` decodes
   every fixture strictly, so DTO drift fails the build.
 - **Features newer than the server**: routes from contract 1.7.0 on (walk-ins,
-  agenda, check-in lists and rooms, following, push devices) answer 404 on
-  older servers, the same body as an unknown id. Before showing such a
+  agenda, check-in lists and rooms, following, push devices, pulled
+  notifications) answer 404 on older servers, the same body as an unknown id. Before showing such a
   feature, ask `ServerCapabilities.check(MobileFeature.…)` in `:core:network`
   and hide it unless the answer is `SUPPORTED`.
 - Branch per feature (`feat/<name>`), merge back with `--no-ff`, and run the
