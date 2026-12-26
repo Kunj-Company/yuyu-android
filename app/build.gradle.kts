@@ -16,6 +16,43 @@ val appLinkHost: String = providers.gradleProperty("yuyu.appLinkHost").getOrElse
 val yuyuVersionCode: Int = providers.gradleProperty("yuyu.versionCode").map(String::toInt).getOrElse(1)
 val yuyuVersionName: String = providers.gradleProperty("yuyu.versionName").getOrElse("0.1.0")
 
+/**
+ * Firebase Cloud Messaging settings for push notifications, from Gradle
+ * properties (-PYUYU_FIREBASE_PROJECT_ID=… or ~/.gradle/gradle.properties) or
+ * environment variables of the same names (CI secrets). They are the values of
+ * the Firebase project's Android app for com.twilighty.yuyu; no
+ * google-services.json is used. Without all four the app builds and runs
+ * without push notifications (see README "Push notifications").
+ */
+val firebaseSettingNames = listOf(
+    "YUYU_FIREBASE_PROJECT_ID",
+    "YUYU_FIREBASE_APP_ID",
+    "YUYU_FIREBASE_API_KEY",
+    "YUYU_FIREBASE_SENDER_ID",
+)
+val firebaseSettings: Map<String, String> = firebaseSettingNames.associateWith { name ->
+    providers.gradleProperty(name).orElse(providers.environmentVariable(name)).getOrElse("").trim()
+}.let { settings ->
+    val set = settings.filterValues { it.isNotEmpty() }
+    when {
+        set.isEmpty() -> settings
+        set.size < settings.size -> {
+            logger.warn(
+                "Push notifications are off in this build: set all of ${firebaseSettingNames.joinToString()} " +
+                    "(missing ${settings.filterValues { it.isEmpty() }.keys.joinToString()}).",
+            )
+            settings.mapValues { "" }
+        }
+        else -> {
+            val bad = settings.filterValues { !Regex("^[A-Za-z0-9:._-]{1,200}$").matches(it) }.keys
+            require(bad.isEmpty()) { "Unexpected characters in ${bad.joinToString()}: copy the value from the Firebase console." }
+            settings
+        }
+    }
+}
+
+fun buildConfigString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 /** Bundles the repo's CHANGELOG.md and CONTRIBUTORS.md as app assets for the About screen. */
 abstract class BundleAboutFiles : DefaultTask() {
     @get:InputFiles
@@ -52,6 +89,10 @@ android {
         versionCode = yuyuVersionCode
         versionName = yuyuVersionName
         manifestPlaceholders["yuyuHost"] = appLinkHost
+        buildConfigField("String", "FIREBASE_PROJECT_ID", buildConfigString(firebaseSettings.getValue("YUYU_FIREBASE_PROJECT_ID")))
+        buildConfigField("String", "FIREBASE_APP_ID", buildConfigString(firebaseSettings.getValue("YUYU_FIREBASE_APP_ID")))
+        buildConfigField("String", "FIREBASE_API_KEY", buildConfigString(firebaseSettings.getValue("YUYU_FIREBASE_API_KEY")))
+        buildConfigField("String", "FIREBASE_SENDER_ID", buildConfigString(firebaseSettings.getValue("YUYU_FIREBASE_SENDER_ID")))
     }
 
     signingConfigs {
@@ -120,6 +161,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)

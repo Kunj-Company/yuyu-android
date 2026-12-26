@@ -66,6 +66,8 @@ import com.twilighty.yuyu.feature.auth.navigation.ServerSetupRoute
 import com.twilighty.yuyu.feature.auth.navigation.SignInRoute
 import com.twilighty.yuyu.feature.auth.navigation.accountScreen
 import com.twilighty.yuyu.feature.auth.navigation.signedOutGraph
+import com.twilighty.yuyu.feature.auth.notifications.navigateToNotifications
+import com.twilighty.yuyu.feature.auth.notifications.notificationsScreen
 import com.twilighty.yuyu.feature.broadcasts.navigation.broadcastsGraph
 import com.twilighty.yuyu.feature.broadcasts.navigation.navigateToBroadcastCompose
 import com.twilighty.yuyu.feature.broadcasts.navigation.navigateToBroadcastHistory
@@ -80,6 +82,7 @@ import com.twilighty.yuyu.feature.organiser.navigation.OrganiserHomeRoute
 import com.twilighty.yuyu.feature.organiser.navigation.organiserGraph
 import com.twilighty.yuyu.navigation.DeepLink
 import com.twilighty.yuyu.navigation.SignedOutLinks
+import com.twilighty.yuyu.push.PushPermissionPrompt
 import kotlinx.serialization.Serializable
 
 /** Debug-only design-system gallery (reached from Account). */
@@ -189,8 +192,17 @@ private fun SignedInApp(state: AppUiState, viewModel: AppViewModel) {
                 }
             }
             is DeepLink.OpenInBrowser -> com.twilighty.yuyu.core.designsystem.util.openInBrowser(context, link.url)
+            DeepLink.MyTickets -> navController.navigate(AttendeeGraph) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+            DeepLink.Notifications -> navController.navigateToNotifications()
         }
     }
+
+    // Asks for the notification permission once, after this phone first registered for push.
+    PushPermissionPrompt()
 
     val tabs = TopLevel.entries.filter { it != TopLevel.Organise || state.showOrganise }
     val showBottomBar = destination != null && isTopLevelDestination(destination)
@@ -240,7 +252,9 @@ private fun SignedInApp(state: AppUiState, viewModel: AppViewModel) {
                 onOpenStation = { navController.navigateToOpenStation() },
                 onOpenAbout = { navController.navigate(AboutRoute) },
                 onBack = navController::popBackStack,
+                onOpenNotifications = navController::navigateToNotifications,
             )
+            notificationsScreen(onBack = navController::popBackStack)
             if (BuildConfig.DEBUG) {
                 composable<DesignGalleryRoute> { DesignSystemGallery(onBack = navController::popBackStack) }
             }

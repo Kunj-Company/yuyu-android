@@ -19,6 +19,12 @@ sealed interface DeepLink {
     data class ShortCode(val code: String) : DeepLink
     data class Discover(val query: String?) : DeepLink
 
+    /** `/account/registrations` (where "you're in" notifications point): the Tickets tab. */
+    data object MyTickets : DeepLink
+
+    /** `/account/notifications`: Account → Notifications. */
+    data object Notifications : DeepLink
+
     /** Website-only pages (e.g. `/join/…`, dashboard): hand over to the browser. */
     data class OpenInBrowser(val url: String) : DeepLink
 }
@@ -29,7 +35,8 @@ sealed interface DeepLink {
  * `/{org}/{event}/check-in` (door station), short codes
  * (7 characters with an uppercase letter; resolved via `GET /public/short/:code`,
  * arriving through `yuyu://` or shared links — they are not App Link claimed)
- * and `/discover`. Website-only pages go back to the browser. Pure function so
+ * `/discover`, and the account pages the app has (`/account/registrations`,
+ * `/account/notifications`). Website-only pages go back to the browser. Pure function so
  * it is unit-tested.
  */
 object DeepLinkParser {
@@ -68,6 +75,8 @@ object DeepLinkParser {
         return when {
             firstLower == "ticket" && segments.size == 2 && segments[1].length >= 8 -> DeepLink.Ticket(segments[1])
             firstLower == "discover" && segments.size == 1 -> DeepLink.Discover(query?.let { parseQuery(it)["q"] })
+            firstLower == "account" && segments.size == 2 && segments[1] == "registrations" -> DeepLink.MyTickets
+            firstLower == "account" && segments.size == 2 && segments[1] == "notifications" -> DeepLink.Notifications
             firstLower in RESERVED || firstLower.startsWith("super-admin") -> fallback
             segments.size == 1 && SHORT_CODE.matches(first) -> DeepLink.ShortCode(first)
             segments.size == 3 && segments[2] == "check-in" && SLUG.matches(first) && SLUG.matches(segments[1]) ->

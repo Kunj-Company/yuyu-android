@@ -24,6 +24,7 @@ camerax = "1.6.2"
 mlkitBarcode = "17.3.0"
 browser = "1.10.0"
 zxing = "3.5.3"
+firebaseMessaging = "26.0.3"
 junit = "4.13.2"
 robolectric = "4.17"
 turbine = "1.2.1"
@@ -97,6 +98,9 @@ androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", versi
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 mlkit-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkitBarcode" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+
+# Push notifications (optional: used only when the build has Firebase settings)
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 
 # Test
 junit = { module = "junit:junit", version.ref = "junit" }

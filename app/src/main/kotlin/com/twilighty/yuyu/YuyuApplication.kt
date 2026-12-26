@@ -7,7 +7,10 @@ import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import com.twilighty.yuyu.core.data.push.PushRegistrar
 import com.twilighty.yuyu.core.data.sync.OfflineCheckInGuard
+import com.twilighty.yuyu.push.FirebasePush
+import com.twilighty.yuyu.push.PushNotifier
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import javax.inject.Provider
@@ -26,6 +29,13 @@ class YuyuApplication : Application(), Configuration.Provider, SingletonImageLoa
     @Inject
     lateinit var offlineCheckInGuard: OfflineCheckInGuard
 
+    /** Keeps this phone registered for push notifications with the signed-in account. */
+    @Inject
+    lateinit var pushRegistrar: PushRegistrar
+
+    @Inject
+    lateinit var pushNotifier: PushNotifier
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
@@ -40,7 +50,11 @@ class YuyuApplication : Application(), Configuration.Provider, SingletonImageLoa
                 StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedSqlLiteObjects().penaltyLog().build(),
             )
         }
+        // Before Hilt builds anything that may use Firebase; does nothing in builds without its settings.
+        FirebasePush.initialize(this)
         super.onCreate()
         offlineCheckInGuard.start()
+        pushNotifier.start()
+        pushRegistrar.start()
     }
 }
