@@ -13,6 +13,9 @@ import com.twilighty.yuyu.core.common.result.getOrNull
 import com.twilighty.yuyu.core.data.repository.AuthRepository
 import com.twilighty.yuyu.core.data.repository.PublicEventsRepository
 import com.twilighty.yuyu.core.data.repository.SessionState
+import com.twilighty.yuyu.core.forms.AnswerState
+import com.twilighty.yuyu.core.forms.FormLogic
+import com.twilighty.yuyu.core.forms.FormRules
 import com.twilighty.yuyu.core.network.model.CertificateNotice
 import com.twilighty.yuyu.core.network.model.FeedbackFormDto
 import com.twilighty.yuyu.core.network.model.FeedbackSubmitRequest
@@ -20,9 +23,6 @@ import com.twilighty.yuyu.core.network.model.FeedbackSubmitResultDto
 import com.twilighty.yuyu.core.network.model.PublicEventDto
 import com.twilighty.yuyu.core.network.model.RsvpStatus
 import com.twilighty.yuyu.feature.attendee.common.CertificateStore
-import com.twilighty.yuyu.feature.attendee.form.AnswerState
-import com.twilighty.yuyu.feature.attendee.form.FormLogic
-import com.twilighty.yuyu.feature.attendee.form.FormRules
 import com.twilighty.yuyu.feature.attendee.navigation.FeedbackRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject

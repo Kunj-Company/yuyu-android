@@ -72,11 +72,11 @@ import com.twilighty.yuyu.core.designsystem.motion.appearOnEnter
 import com.twilighty.yuyu.core.designsystem.theme.YuyuSpacing
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
 import com.twilighty.yuyu.core.designsystem.util.openInBrowser
+import com.twilighty.yuyu.core.forms.DynamicForm
+import com.twilighty.yuyu.core.forms.FormRules
 import com.twilighty.yuyu.core.network.model.FeedbackFormDto
 import com.twilighty.yuyu.feature.attendee.common.AnimatedRevealValue
 import com.twilighty.yuyu.feature.attendee.common.successPop
-import com.twilighty.yuyu.feature.attendee.form.DynamicForm
-import com.twilighty.yuyu.feature.attendee.form.FormRules
 
 @Composable
 internal fun FeedbackRoute(
@@ -118,7 +118,7 @@ internal fun FeedbackScreen(
     state: FeedbackUiState,
     onBack: () -> Unit,
     onRetry: () -> Unit,
-    onAnswersChange: (com.twilighty.yuyu.feature.attendee.form.AnswerState) -> Unit,
+    onAnswersChange: (com.twilighty.yuyu.core.forms.AnswerState) -> Unit,
     onEmailChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onSaveCertificate: () -> Unit,
@@ -205,7 +205,7 @@ private val FeedbackUiState.phase: FeedbackPhase
 private fun FeedbackForm(
     state: FeedbackUiState,
     form: FeedbackFormDto,
-    onAnswersChange: (com.twilighty.yuyu.feature.attendee.form.AnswerState) -> Unit,
+    onAnswersChange: (com.twilighty.yuyu.core.forms.AnswerState) -> Unit,
     onEmailChange: (String) -> Unit,
 ) {
     Column(

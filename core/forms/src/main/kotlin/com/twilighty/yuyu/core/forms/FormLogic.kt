@@ -1,4 +1,4 @@
-package com.twilighty.yuyu.feature.attendee.form
+package com.twilighty.yuyu.core.forms
 
 import androidx.compose.runtime.Immutable
 import com.twilighty.yuyu.core.network.model.FieldType
