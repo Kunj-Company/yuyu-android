@@ -3,12 +3,12 @@ package com.twilighty.yuyu.feature.attendee
 import androidx.lifecycle.SavedStateHandle
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
+import com.twilighty.yuyu.core.forms.FormLogic
 import com.twilighty.yuyu.core.network.model.EventGroupLinkDto
 import com.twilighty.yuyu.core.network.model.FieldType
 import com.twilighty.yuyu.core.network.model.RsvpResultDto
 import com.twilighty.yuyu.core.network.model.UserDto
 import com.twilighty.yuyu.feature.attendee.event.RegisterCta
-import com.twilighty.yuyu.feature.attendee.form.FormLogic
 import com.twilighty.yuyu.feature.attendee.register.RegisterOutcome
 import com.twilighty.yuyu.feature.attendee.register.RegisterViewModel
 import com.twilighty.yuyu.feature.attendee.register.toOutcome

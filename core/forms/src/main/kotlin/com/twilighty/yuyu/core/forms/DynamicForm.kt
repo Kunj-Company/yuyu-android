@@ -1,4 +1,4 @@
-package com.twilighty.yuyu.feature.attendee.form
+package com.twilighty.yuyu.core.forms
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,8 +58,6 @@ import com.twilighty.yuyu.core.designsystem.theme.YuyuSpacing
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
 import com.twilighty.yuyu.core.network.model.FieldType
 import com.twilighty.yuyu.core.network.model.RegistrationFieldDto
-import com.twilighty.yuyu.feature.attendee.common.AnimatedReveal
-import com.twilighty.yuyu.feature.attendee.common.AnimatedRevealValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset

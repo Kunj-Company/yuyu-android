@@ -13,6 +13,9 @@ import com.twilighty.yuyu.core.data.repository.AuthRepository
 import com.twilighty.yuyu.core.data.repository.MeRepository
 import com.twilighty.yuyu.core.data.repository.PublicEventsRepository
 import com.twilighty.yuyu.core.data.repository.SessionState
+import com.twilighty.yuyu.core.forms.AnswerState
+import com.twilighty.yuyu.core.forms.FormLogic
+import com.twilighty.yuyu.core.forms.FormRules
 import com.twilighty.yuyu.core.network.model.EventSummaryDto
 import com.twilighty.yuyu.core.network.model.PublicEventDto
 import com.twilighty.yuyu.core.network.model.RegistrationFieldDto
@@ -23,9 +26,6 @@ import com.twilighty.yuyu.core.network.model.UserDto
 import com.twilighty.yuyu.feature.attendee.event.RegisterCta
 import com.twilighty.yuyu.feature.attendee.event.groupCta
 import com.twilighty.yuyu.feature.attendee.event.registerCta
-import com.twilighty.yuyu.feature.attendee.form.AnswerState
-import com.twilighty.yuyu.feature.attendee.form.FormLogic
-import com.twilighty.yuyu.feature.attendee.form.FormRules
 import com.twilighty.yuyu.feature.attendee.navigation.RegisterRoute
 import com.twilighty.yuyu.feature.attendee.ticket.RecentTicketStore
 import com.twilighty.yuyu.feature.attendee.ticket.TicketContext
