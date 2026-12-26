@@ -255,10 +255,10 @@ private fun BlockedContent(state: SheetState.Blocked, onDismiss: () -> Unit) {
 }
 
 /** White on the solid fills: 5.0:1 on success `#15803D`, more on danger (DESIGN §2.5). */
-private val OnSolid = Color.White
+internal val OnSolid = Color.White
 
 @Composable
-private fun SolidPanel(
+internal fun SolidPanel(
     background: Color,
     icon: ImageVector,
     title: String,

@@ -65,6 +65,8 @@ import com.twilighty.yuyu.feature.checkin.domain.CheckInTime
 import com.twilighty.yuyu.feature.checkin.domain.SyncOutcome
 import com.twilighty.yuyu.feature.checkin.domain.SyncReport
 import com.twilighty.yuyu.feature.checkin.flow.SheetState
+import com.twilighty.yuyu.feature.checkin.lists.CheckInTarget
+import com.twilighty.yuyu.feature.checkin.lists.CheckInTargetPicker
 import com.twilighty.yuyu.feature.checkin.ui.CounterTile
 import com.twilighty.yuyu.feature.checkin.ui.FindGuestPanel
 import com.twilighty.yuyu.feature.checkin.ui.KeepScreenOn
@@ -74,7 +76,12 @@ import com.twilighty.yuyu.feature.checkin.ui.ResultSheetContent
 import com.twilighty.yuyu.feature.checkin.walkin.WalkInEntry
 
 @Composable
-internal fun ScannerScreen(onBack: () -> Unit, onAddWalkIn: () -> Unit = {}, viewModel: ScannerViewModel = hiltViewModel()) {
+internal fun ScannerScreen(
+    onBack: () -> Unit,
+    onAddWalkIn: () -> Unit = {},
+    onChooseTarget: (CheckInTarget) -> Unit = {},
+    viewModel: ScannerViewModel = hiltViewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -125,6 +132,8 @@ internal fun ScannerScreen(onBack: () -> Unit, onAddWalkIn: () -> Unit = {}, vie
                     onSendWithThisAccount = { viewModel.askSendWaitingWithThisAccount(group) },
                 )
             }
+            // Lists and rooms (contract 1.9.0); renders nothing unless the server and event have them.
+            CheckInTargetPicker(current = CheckInTarget.Entry, onChoose = onChooseTarget)
             CounterTile(state.counts)
             FindGuestPanel(
                 mode = state.mode,
