@@ -16,6 +16,8 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - Check-in: event-group passes work with the offline guest list; a pass the saved list doesn't have asks for a connection instead of being turned away.
 - Check-in: events with separate check-in for each day show which day a result is for, and the offline guest list lets people in again on the next day.
 - Check-in: a note when a pass hasn't been through today's main entry (it never blocks entry).
+- Check-in lists and sessions: choose a list ("Swag", "Lunch – Day 1") or a session instead of Entry, then scan, type a code or search by name. Each scan checks the guest in to the list straight away, with Undo, "Let in anyway" for the waitlist, the collected count, and the list's guests filtered by collected or not collected. Lists are set up on the website and need a connection.
+- Room mode: set the phone to a room and every scan goes to the session open there, as the server sees it, with what's on now and next. Needs a Yuyu server with check-in lists.
 
 ### Changed
 - Certificates: when you type your email, a link to your certificate is emailed to your registration's address. When an event gives certificates only to guests who checked in, the app says so.
