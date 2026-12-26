@@ -25,6 +25,8 @@ data class EventActions(
     val dayOf: Boolean = false,
     /** Every organiser who can open the event reads the programme. */
     val schedule: Boolean = false,
+    /** Score hackathon projects (`myPermissions.judge`). */
+    val judge: Boolean = false,
 )
 
 data class EventHomeUiState(
@@ -37,7 +39,7 @@ data class EventHomeUiState(
 ) {
     val actions: EventActions
         get() = detail?.myPermissions?.let {
-            EventActions(checkIn = it.checkIn, guests = it.canSeeGuests, emails = it.sendEmails, dayOf = it.hasDayOfControls, schedule = true)
+            EventActions(checkIn = it.checkIn, guests = it.canSeeGuests, emails = it.sendEmails, dayOf = it.hasDayOfControls, schedule = true, judge = it.judge)
         } ?: EventActions()
 }
 

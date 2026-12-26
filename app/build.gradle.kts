@@ -106,6 +106,7 @@ dependencies {
     implementation(project(":feature:checkin"))
     implementation(project(":feature:organiser"))
     implementation(project(":feature:broadcasts"))
+    implementation(project(":feature:judging"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)

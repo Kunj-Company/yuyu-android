@@ -7,13 +7,14 @@ data class MeDto(
     val user: UserDto,
     val organisations: List<OrgSummaryDto> = emptyList(),
     val collaborations: List<CollaborationDto> = emptyList(),
-    /** Hackathon events the user judges. The app has no judging screens yet; kept so the contract parses. */
+    /** Hackathon events the user judges through a JUDGE grant: how judge-only accounts find the judge workspace. */
     val judging: List<JudgingEventDto> = emptyList(),
 )
 
 /**
- * `Me.judging[]` (`JudgingEvent`). Every field has a default: the app doesn't
- * use it yet, and a slip in it must never fail `/me` (sign-in).
+ * `Me.judging[]` (`JudgingEvent`). Every field has a default: a slip in it
+ * must never fail `/me` (sign-in); the judging screens skip rows without an
+ * event id or organisation.
  */
 @Serializable
 data class JudgingEventDto(
