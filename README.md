@@ -3,7 +3,7 @@
 The native Android app for [Yuyu](https://github.com/twilighty-abhi/yuyu), the
 free, self-hosted platform for community events. It covers the phone-first
 jobs: signing in to your community's Yuyu server, your registrations and live
-tickets (offline too), and organiser day-of work: check-in at the door, guests,
+tickets (offline too), and organiser day-of work: check-in at the door, guests and teams,
 emails, the programme with speakers and live countdowns (saved for offline
 use, for everyone on the organising team), live programme delays and closing
 sign-ups; and push notifications when the server sends them.
@@ -171,10 +171,10 @@ phone.
 | `:core:designsystem` | `YuyuTheme`, colour/type/spacing/radius/elevation/motion tokens, event accent maths (`AccentMath`, `EventAccentScope`), brand (`DotMark`, `DotLockup`, `DotFace`, `DotLoader`), components, bundled fonts, debug gallery |
 | `:core:network` | Retrofit APIs (`YuyuMobileApi`, `YuyuWebApi`, `StationApi`), DTOs for the whole contract, error envelope parsing, runtime base URL, bearer + refresh authenticator, SSE ticket client, station cookie-jar clients, Coil image loader, `ServerCapabilities` (which newer routes the server has) |
 | `:core:database` | Room: cached own tickets, offline check-in roster, offline check-in queue (schemas exported to `core/database/schemas`) |
-| `:core:data` | Repositories (Auth, Me, PublicEvents, OrganiserEvents, Guests, CheckIn, Station, Broadcasts, DayOf, Push), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker, push registration (`PushRegistrar`) |
+| `:core:data` | Repositories (Auth, Me, PublicEvents, OrganiserEvents, Guests, Teams, CheckIn, Station, Broadcasts, DayOf, Push), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker, push registration (`PushRegistrar`) |
 | `:feature:auth` | Server setup, sign-in (email/password, two-step code, Google), Account, Account → Notifications |
 | `:feature:attendee` | My tickets, discover, event page, registration, live ticket, feedback |
-| `:feature:organiser` | Organisation events, event hub, guests, guest detail, day-of controls |
+| `:feature:organiser` | Organisation events, event hub, guests, guest detail, teams on team events, day-of controls |
 | `:feature:checkin` | Organiser scanner, door-station PIN unlock, door station |
 | `:feature:broadcasts` | Compose, preview and history of emails to guests |
 
