@@ -9,7 +9,10 @@ import com.twilighty.yuyu.core.data.repository.GuestsRepository
 import com.twilighty.yuyu.core.data.repository.OrganiserEventsRepository
 import com.twilighty.yuyu.core.network.model.GuestDto
 import com.twilighty.yuyu.core.network.model.GuestFilter
+import com.twilighty.yuyu.core.network.model.ApiErrorCode
+import com.twilighty.yuyu.core.network.model.RegistrationMode
 import com.twilighty.yuyu.feature.organiser.common.RsvpStatus
+import com.twilighty.yuyu.feature.organiser.teams.teamMemberMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -45,23 +48,50 @@ data class AddGuestForm(
     val error: String? = null,
 )
 
-/** What a guest row may offer; read-only for check-in-only helpers. */
-data class GuestRowActions(val approveDecline: Boolean, val promote: Boolean, val remove: Boolean) {
-    val any: Boolean get() = approveDecline || promote || remove
+/**
+ * What a guest row may offer; read-only for check-in-only helpers. A team
+ * member's place changes only with their whole team, so their row offers
+ * [manageInTeams] instead of approve, decline or give a spot; a declined
+ * team can't be re-accepted, so its members show [declinedWithTeam] instead.
+ * [reaccept] (reverse a decline) is offered on the guest's detail.
+ */
+data class GuestRowActions(
+    val approveDecline: Boolean,
+    val promote: Boolean,
+    val remove: Boolean,
+    val manageInTeams: Boolean = false,
+    val reaccept: Boolean = false,
+    val declinedWithTeam: Boolean = false,
+) {
+    val any: Boolean get() = approveDecline || promote || remove || manageInTeams
 
     companion object {
         val None = GuestRowActions(approveDecline = false, promote = false, remove = false)
 
-        fun of(guest: GuestDto, canManage: Boolean): GuestRowActions = if (!canManage) {
-            None
-        } else {
-            GuestRowActions(
-                approveDecline = guest.status == RsvpStatus.PENDING_APPROVAL,
-                promote = guest.status == RsvpStatus.WAITLISTED,
+        fun of(guest: GuestDto, canManage: Boolean): GuestRowActions {
+            if (!canManage) return None
+            val solo = guest.teamName == null
+            return GuestRowActions(
+                approveDecline = solo && guest.status == RsvpStatus.PENDING_APPROVAL,
+                promote = solo && guest.status == RsvpStatus.WAITLISTED,
                 remove = true,
+                manageInTeams = !solo && (guest.status == RsvpStatus.PENDING_APPROVAL || guest.status == RsvpStatus.WAITLISTED),
+                reaccept = solo && guest.status == RsvpStatus.REJECTED,
+                declinedWithTeam = !solo && guest.status == RsvpStatus.REJECTED,
             )
         }
     }
+}
+
+/** Which list the Guests screen shows; Teams exists only on `TEAM` events. */
+enum class GuestsView(val label: String) { People("People"), Teams("Teams") }
+
+/** A request to open Teams on one team (a guest's "Manage in Teams", or a TEAM_MEMBER refusal). */
+data class OpenTeamsRequest(val teamName: String?)
+
+/** An individual change refused because the guest belongs to a team (TEAM_MEMBER). */
+data class TeamMemberRefusal(val guestName: String, val teamName: String?) {
+    val message: String get() = teamMemberMessage(guestName, teamName)
 }
 
 data class GuestsUiState(
@@ -74,6 +104,13 @@ data class GuestsUiState(
     val canManage: Boolean = false,
     /** `checkIn`: check a confirmed guest in from their detail. */
     val canCheckIn: Boolean = false,
+    /** A `TEAM` event (or a guest list that shows teams). */
+    val isTeamEvent: Boolean = false,
+    val view: GuestsView = GuestsView.People,
+    /** One-shot: forward to the Teams list, then [GuestsViewModel.openTeamsHandled]. */
+    val openTeams: OpenTeamsRequest? = null,
+    /** One-shot: explain a TEAM_MEMBER refusal and offer Teams. */
+    val teamRefusal: TeamMemberRefusal? = null,
     val status: GuestStatusFilter = GuestStatusFilter.All,
     val checkedIn: CheckedInFilter = CheckedInFilter.Any,
     val query: String = "",
@@ -89,6 +126,13 @@ data class GuestsUiState(
 ) {
     val hasMore: Boolean get() = nextCursor != null
     val filtersActive: Boolean get() = status != GuestStatusFilter.All || checkedIn != CheckedInFilter.Any || query.isNotBlank()
+
+    /**
+     * The People / Teams switch: team events, for organisers who manage
+     * registrations. (A collaborator with only the Registrations grant has
+     * `manageRegistrations` false in this contract, so they don't see it.)
+     */
+    val showTeams: Boolean get() = isTeamEvent && canManage
 
     fun actionsFor(guest: GuestDto): GuestRowActions = GuestRowActions.of(guest, canManage)
 }
@@ -121,6 +165,7 @@ class GuestsViewModel @Inject constructor(
                         timezone = detail.event.timezone,
                         canManage = detail.myPermissions.manageRegistrations,
                         canCheckIn = detail.myPermissions.checkIn,
+                        isTeamEvent = it.isTeamEvent || detail.event.registrationMode == RegistrationMode.TEAM,
                     )
                 }
             }
@@ -199,6 +244,7 @@ class GuestsViewModel @Inject constructor(
                     is AppResult.Success -> it.copy(
                         loading = false,
                         refreshing = false,
+                        isTeamEvent = it.isTeamEvent || result.data.guests.any { g -> g.teamName != null },
                         guests = result.data.guests.distinctBy { g -> g.rsvpId },
                         nextCursor = result.data.nextCursor,
                         error = null,
@@ -241,15 +287,44 @@ class GuestsViewModel @Inject constructor(
                         busyIds = s.busyIds - id,
                         message = successMessage,
                     )
-                    is AppResult.Failure -> s.copy(
-                        guests = s.guests.replace(id) { previous },
-                        busyIds = s.busyIds - id,
-                        message = result.error.message,
-                    )
+                    is AppResult.Failure -> if (result.error.isTeamMember) {
+                        s.copy(
+                            guests = s.guests.replace(id) { previous },
+                            busyIds = s.busyIds - id,
+                            isTeamEvent = true,
+                            teamRefusal = TeamMemberRefusal(previous.displayName, previous.teamName),
+                        )
+                    } else {
+                        s.copy(
+                            guests = s.guests.replace(id) { previous },
+                            busyIds = s.busyIds - id,
+                            message = result.error.message,
+                        )
+                    }
                 }
             }
         }
     }
+
+    /** Switches between People and Teams; Teams only where [GuestsUiState.showTeams]. */
+    fun setView(view: GuestsView) {
+        if (view == GuestsView.Teams && !state.value.showTeams) return
+        state.update { it.copy(view = view) }
+    }
+
+    /**
+     * Opens Teams on [teamName]'s team (searched by name), from a member's row
+     * or detail. Only called for a guest known to be in a team, so it also
+     * marks the event as a team event (older servers don't send its mode).
+     */
+    fun openTeams(teamName: String?) {
+        if (!state.value.canManage) return
+        state.update { it.copy(isTeamEvent = true, view = GuestsView.Teams, openTeams = OpenTeamsRequest(teamName)) }
+    }
+
+    fun openTeamsHandled() = state.update { it.copy(openTeams = null) }
+
+    fun teamRefusalShown() = state.update { it.copy(teamRefusal = null) }
 
     fun askRemove(guest: GuestDto?) = state.update { it.copy(confirmRemove = guest) }
 
@@ -351,6 +426,10 @@ class GuestsViewModel @Inject constructor(
         val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
     }
 }
+
+/** TEAM_MEMBER: an individual change on a guest who belongs to a team. */
+internal val AppError.isTeamMember: Boolean
+    get() = this is AppError.Conflict && code == ApiErrorCode.TEAM_MEMBER
 
 internal inline fun List<GuestDto>.replace(rsvpId: String, transform: (GuestDto) -> GuestDto): List<GuestDto> =
     map { if (it.rsvpId == rsvpId) transform(it) else it }
