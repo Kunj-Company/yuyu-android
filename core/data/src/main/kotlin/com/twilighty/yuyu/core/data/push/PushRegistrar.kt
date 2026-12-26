@@ -27,39 +27,44 @@ enum class PushRegistrationResult {
     Registered,
     SignedOut,
 
-    /** This build has no Firebase settings. */
-    BuildUnsupported,
-
-    /** The server is older than contract 1.10.0. */
+    /** The server can't send the app notifications to pull (older than the pull contract). */
     ServerUnsupported,
 
     /** The server's Android channel is off (`available.android` false). */
     ChannelOff,
 
-    /** Couldn't tell or couldn't finish (offline, server busy, no token yet): try again later. */
+    /** Couldn't tell or couldn't finish (offline, server busy): try again later. */
     Failed,
 }
 
 /**
- * Keeps this phone registered for push with the signed-in account
- * (`POST me/push-devices`, contract 1.10.0). The server ties the phone to the
- * app session, so it registers after every sign-in, on each app start with a
- * session, and whenever Firebase hands out a new token ([onNewToken]); only
- * when this build has Firebase settings, the server has the routes and its
- * Android channel is on. The server deletes the phone on logout, logout-all
- * and session revocation; on sign-out the app also deletes its token
- * ([onSignedOut], run by the one sign-out cleanup path) so the next account
- * registers a fresh one. Tokens are never logged.
+ * Keeps this phone registered with the signed-in account
+ * (`POST me/push-devices` with no token, provisional contract 1.11.0). The
+ * server binds the device to the app session, one per session, and returns
+ * the same device when asked again, so the phone registers once per process
+ * and account: after every sign-in and on each app start with a session; only
+ * when the server has pulled notifications and its Android channel is on.
+ * Registering keeps the device id ([PullNotificationStore]), schedules the
+ * background fetch ([PushFetchScheduler]) and wakes the foreground loop. The
+ * server deletes the device on logout, logout-all and session revocation; on
+ * sign-out or a server change the app stops fetching and forgets the device
+ * ([PushSignOutCleaner], run by the one sign-out cleanup path).
  */
 @Singleton
 class PushRegistrar @Inject constructor(
     private val session: PushSessionSource,
     private val repository: PushRepository,
-    private val tokens: PushTokenSource,
+    private val store: PullNotificationStore,
+    private val scheduler: PushFetchScheduler,
+    private val trigger: PushFetchTrigger,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
     private val mutex = Mutex()
     private val registeredState = MutableStateFlow(false)
+
+    /** The account this process registered for; registering again for it needs no request. */
+    @Volatile
+    private var registeredKey: String? = null
 
     @Volatile
     private var started = false
@@ -79,55 +84,87 @@ class PushRegistrar @Inject constructor(
         }
     }
 
-    /** Firebase replaced the token: register the new one (if signed in). */
-    fun onNewToken(token: String) {
-        scope.launch { runCatching { register(token) } }
-    }
-
-    /** Registers this phone, with [knownToken] or the current token. Never throws (except cancellation). */
-    suspend fun register(knownToken: String? = null): PushRegistrationResult = mutex.withLock {
-        if (!tokens.isAvailable) return@withLock PushRegistrationResult.BuildUnsupported
-        if (session.signedInServer() == null) return@withLock PushRegistrationResult.SignedOut
+    /**
+     * Registers this phone for the signed-in account. Without [force], an
+     * account this process already registered for is left as it is (no
+     * request). Never throws (except cancellation).
+     */
+    suspend fun register(force: Boolean = false): PushRegistrationResult = mutex.withLock {
+        val account = session.signedInAccount() ?: return@withLock PushRegistrationResult.SignedOut
+        if (!force && registeredKey == account.key && store.deviceId(account.key) != null) {
+            return@withLock PushRegistrationResult.Registered
+        }
         when (repository.featureSupport()) {
             FeatureSupport.SUPPORTED -> Unit
-            FeatureSupport.UNSUPPORTED -> return@withLock PushRegistrationResult.ServerUnsupported
+            FeatureSupport.UNSUPPORTED -> {
+                stopFetching()
+                return@withLock PushRegistrationResult.ServerUnsupported
+            }
             FeatureSupport.UNKNOWN -> return@withLock PushRegistrationResult.Failed
         }
         val devices = when (val result = repository.devices()) {
             is AppResult.Success -> result.data
             is AppResult.Failure -> return@withLock PushRegistrationResult.Failed
         }
-        if (!devices.available.android) return@withLock PushRegistrationResult.ChannelOff
-        val token = knownToken?.takeIf { it.isNotBlank() } ?: tokens.token() ?: return@withLock PushRegistrationResult.Failed
-        when (val result = repository.register(token)) {
+        if (!devices.available.android) {
+            stopFetching()
+            return@withLock PushRegistrationResult.ChannelOff
+        }
+        when (val result = repository.register()) {
             is AppResult.Success -> {
+                // Signed out (or into another account) while the request was out: not this account's any more.
+                if (session.signedInAccount()?.key != account.key) return@withLock PushRegistrationResult.SignedOut
+                store.setDeviceId(account.key, result.data.id)
+                registeredKey = account.key
                 registeredState.value = true
+                scheduler.schedule()
+                trigger.wake()
                 PushRegistrationResult.Registered
             }
-            // The channel was turned off between the two calls.
-            is AppResult.Failure -> if (result.error is AppError.Conflict) PushRegistrationResult.ChannelOff else PushRegistrationResult.Failed
+            is AppResult.Failure -> if (result.error is AppError.Conflict) {
+                // The channel was turned off between the two calls.
+                stopFetching()
+                PushRegistrationResult.ChannelOff
+            } else {
+                PushRegistrationResult.Failed
+            }
         }
     }
 
     /**
-     * The session ended: forget the token so nothing more is registered for this
-     * account. Returns at once: deleting the token talks to Firebase, and the
-     * sign-out cleanup must not wait on the network (nor be cut short by the
-     * signed-in screens closing). A registration in flight is refused by the
-     * server anyway, as it has no session any more.
+     * The server no longer knows this phone (removed on the website): stop
+     * fetching until the next sign-in or app start registers it again.
      */
-    fun onSignedOut() {
+    suspend fun deviceGone() = mutex.withLock { stopFetching() }
+
+    private suspend fun stopFetching() {
+        registeredKey = null
         registeredState.value = false
-        // Under the lock, so the next sign-in's registration waits for the old token to go.
-        if (tokens.isAvailable) scope.launch { mutex.withLock { runCatching { tokens.deleteToken() } } }
+        runCatching { scheduler.cancel() }
+        store.clearDevice()
+    }
+
+    /** The session ended (or the server changed): stop fetching for it. Returns at once. */
+    fun onSignedOut() {
+        registeredKey = null
+        registeredState.value = false
+        runCatching { scheduler.cancel() }
     }
 }
 
-/** Runs [PushRegistrar.onSignedOut] on every sign-out, forced or not (see [LocalDataCleaner]). */
+/**
+ * Runs on every sign-out and server change, forced or not (see
+ * [LocalDataCleaner]): cancels the background fetch and forgets the device,
+ * the shown-message ids and any Retry-After wait.
+ */
 class PushSignOutCleaner @Inject constructor(
     private val registrar: dagger.Lazy<PushRegistrar>,
+    private val store: PullNotificationStore,
 ) : LocalDataCleaner {
-    override suspend fun clear() = registrar.get().onSignedOut()
+    override suspend fun clear() {
+        registrar.get().onSignedOut()
+        store.clear()
+    }
 }
 
 @Module
@@ -138,6 +175,9 @@ abstract class PushDataModule {
 
     @Binds
     abstract fun bindsPushSessionSource(impl: StoredPushSession): PushSessionSource
+
+    @Binds
+    abstract fun bindsPullNotificationStore(impl: DataStorePullNotificationStore): PullNotificationStore
 
     @Binds
     @IntoSet

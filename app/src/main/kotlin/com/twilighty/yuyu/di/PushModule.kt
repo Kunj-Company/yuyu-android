@@ -1,16 +1,16 @@
 package com.twilighty.yuyu.di
 
-import com.twilighty.yuyu.core.data.push.PushTokenSource
-import com.twilighty.yuyu.push.FirebasePushTokenSource
+import com.twilighty.yuyu.core.data.push.PulledNotificationPresenter
+import com.twilighty.yuyu.push.PushNotifier
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 
-/** Push notifications: the phone's token comes from Firebase Cloud Messaging (when the build has its settings). */
+/** Notifications pulled from the server are posted by [PushNotifier]. */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class PushModule {
     @Binds
-    abstract fun bindsPushTokenSource(impl: FirebasePushTokenSource): PushTokenSource
+    abstract fun bindsPulledNotificationPresenter(impl: PushNotifier): PulledNotificationPresenter
 }

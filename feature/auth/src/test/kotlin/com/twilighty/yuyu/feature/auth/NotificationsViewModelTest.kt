@@ -5,16 +5,20 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
+import com.twilighty.yuyu.core.data.push.PullNotificationStore
+import com.twilighty.yuyu.core.data.push.PushAccount
+import com.twilighty.yuyu.core.data.push.PushFetchScheduler
+import com.twilighty.yuyu.core.data.push.PushFetchTrigger
 import com.twilighty.yuyu.core.data.push.PushPreferences
 import com.twilighty.yuyu.core.data.push.PushRegistrar
 import com.twilighty.yuyu.core.data.push.PushSessionSource
-import com.twilighty.yuyu.core.data.push.PushTokenSource
 import com.twilighty.yuyu.core.data.repository.PushRepository
 import com.twilighty.yuyu.core.network.capability.FeatureSupport
 import com.twilighty.yuyu.core.network.model.PushAvailabilityDto
 import com.twilighty.yuyu.core.network.model.PushCategoryDto
 import com.twilighty.yuyu.core.network.model.PushDeviceDto
 import com.twilighty.yuyu.core.network.model.PushDevicesDto
+import com.twilighty.yuyu.core.network.model.PushMessageDto
 import com.twilighty.yuyu.feature.auth.notifications.NotificationsContent
 import com.twilighty.yuyu.feature.auth.notifications.NotificationsStatus
 import com.twilighty.yuyu.feature.auth.notifications.NotificationsViewModel
@@ -31,7 +35,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import okhttp3.HttpUrl
+import javax.inject.Provider
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -63,11 +67,13 @@ class NotificationsViewModelTest {
         override suspend fun devices(): AppResult<PushDevicesDto> =
             loadFailure?.let { AppResult.Failure(it) }
                 ?: AppResult.Success(PushDevicesDto(PushAvailabilityDto(android = android), serverCategories, devices))
-        override suspend fun register(token: String): AppResult<PushDeviceDto> {
+        override suspend fun register(): AppResult<PushDeviceDto> {
             registers++
-            devices = listOf(phone) + devices
+            devices = listOf(phone) + devices.filterNot { it.id == phone.id }
             return AppResult.Success(phone)
         }
+        override suspend fun messages(deviceId: String): AppResult<List<PushMessageDto>> = error("unused")
+        override suspend fun ack(deviceId: String, ids: List<String>): AppResult<Unit> = error("unused")
         override suspend fun setMutedCategories(deviceId: String, muted: List<String>): AppResult<PushDeviceDto> {
             patches += deviceId to muted
             return patchFailure?.let { AppResult.Failure(it) } ?: AppResult.Success(phone.copy(mutedCategories = muted))
@@ -79,14 +85,28 @@ class NotificationsViewModelTest {
         override val categories: StateFlow<List<PushCategoryDto>> = MutableStateFlow(emptyList())
     }
 
-    private class FakeTokens(override val isAvailable: Boolean) : PushTokenSource {
-        override suspend fun token(): String = "fcm-token"
-        override suspend fun deleteToken() = Unit
-    }
-
     private object SignedIn : PushSessionSource {
         override val accountKey: Flow<String?> = flowOf("https://yuyu.example/ u1")
-        override suspend fun signedInServer(): HttpUrl = "https://yuyu.example/".toHttpUrl()
+        override suspend fun signedInAccount() = PushAccount("https://yuyu.example/".toHttpUrl(), "https://yuyu.example/ u1")
+    }
+
+    private class MemoryStore : PullNotificationStore {
+        private val devices = mutableMapOf<String, String>()
+        override suspend fun deviceId(accountKey: String) = devices[accountKey]
+        override suspend fun setDeviceId(accountKey: String, deviceId: String) {
+            devices[accountKey] = deviceId
+        }
+        override suspend fun clearDevice() = devices.clear()
+        override suspend fun seenIds(): Set<String> = emptySet()
+        override suspend fun markSeen(expiries: Map<String, Long>, nowMillis: Long) = Unit
+        override suspend fun notBeforeMillis() = 0L
+        override suspend fun setNotBefore(millis: Long) = Unit
+        override suspend fun clear() = devices.clear()
+    }
+
+    private object NoWork : PushFetchScheduler(Provider { error("no WorkManager in tests") }) {
+        override fun schedule() = Unit
+        override fun cancel() = Unit
     }
 
     private object EmptyPrefs : DataStore<Preferences> {
@@ -97,10 +117,11 @@ class NotificationsViewModelTest {
     private val repository = FakeRepository()
     private val scope = CoroutineScope(SupervisorJob())
 
-    private fun viewModel(buildSupported: Boolean = true): NotificationsViewModel {
-        val tokens = FakeTokens(buildSupported)
-        return NotificationsViewModel(repository, PushRegistrar(SignedIn, repository, tokens, scope), tokens, PushPreferences(EmptyPrefs))
-    }
+    private fun viewModel(): NotificationsViewModel = NotificationsViewModel(
+        repository,
+        PushRegistrar(SignedIn, repository, MemoryStore(), NoWork, PushFetchTrigger(), scope),
+        PushPreferences(EmptyPrefs),
+    )
 
     private val NotificationsViewModel.ready get() = uiState.value.content as NotificationsContent.Ready
 
@@ -136,15 +157,6 @@ class NotificationsViewModelTest {
     }
 
     @Test
-    fun aBuildWithoutFirebaseStillListsTheOtherDevices() = runTest {
-        repository.devices = listOf(browser)
-        val vm = viewModel(buildSupported = false)
-        assertEquals(NotificationsStatus.BuildUnsupported, statusFor(vm.ready, registering = false, osEnabled = true))
-        assertEquals(listOf(browser), vm.ready.otherDevices)
-        assertEquals(0, repository.registers)
-    }
-
-    @Test
     fun theServerChannelOffIsExplained() = runTest {
         repository.android = false
         repository.devices = listOf(browser)
@@ -164,6 +176,17 @@ class NotificationsViewModelTest {
         repository.devices = listOf(browser)
         val vm = viewModel()
         assertEquals(1, repository.registers)
+        assertEquals(phone, vm.ready.thisPhone)
+    }
+
+    @Test
+    fun tryAgainRegistersEvenWhenThisProcessAlreadyDid() = runTest {
+        repository.devices = listOf(browser)
+        val vm = viewModel()
+        assertEquals(1, repository.registers)
+        // Removed on the website meanwhile: "Try again" asks the server again instead of trusting the earlier answer.
+        vm.registerThisPhone()
+        assertEquals(2, repository.registers)
         assertEquals(phone, vm.ready.thisPhone)
     }
 

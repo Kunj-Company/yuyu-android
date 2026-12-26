@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "data": {
+    "messages": [
+      {
+        "id": "cmpushmsg0001",
+        "kind": "registration-approved",
+        "category": "essential",
+        "title": "You're in: Civic Tech Meetup",
+        "body": "Your registration was approved. Tap to open your ticket.",
+        "url": "/ticket/abcdefgh1234",
+        "tag": "rsvp-cmrsvp0001",
+        "createdAt": "2026-12-26T09:00:00.000Z",
+        "expiresAt": "2026-12-27T09:00:00.000Z"
+      },
+      {
+        "id": "cmpushmsg0002",
+        "kind": "event-message",
+        "category": "event_messages",
+        "title": "Civic Tech Meetup",
+        "body": "Doors open at 6, see you there!",
+        "url": "/civic-tech/meetup",
+        "tag": null,
+        "createdAt": "2026-12-26T09:05:00.000Z",
+        "expiresAt": "2026-12-26T21:05:00.000Z"
+      }
+    ]
+  }
+}

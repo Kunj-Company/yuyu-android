@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -104,6 +105,12 @@ fun NotificationsScreen(
         osEnabled = notificationsAllowed(context)
         if (!granted) deniedHere = true
     }
+    // Whether Android may hold back the background fetch to save battery; read again on return from Settings.
+    var batteryRestricted by remember { mutableStateOf(batteryOptimised(context)) }
+    LifecycleResumeEffect(Unit) {
+        batteryRestricted = batteryOptimised(context)
+        onPauseOrDispose { }
+    }
     // Android 13+ can still show its permission dialog; otherwise (or after a refusal) only Settings can turn them on.
     val canRequest = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !deniedHere &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -146,6 +153,8 @@ fun NotificationsScreen(
                             }
                         },
                         onOpenSettings = { openNotificationSettings(context) },
+                        batteryRestricted = batteryRestricted,
+                        onOpenBatterySettings = { openBatterySettings(context) },
                         onRegister = viewModel::registerThisPhone,
                         onCategoryChange = viewModel::setCategoryEnabled,
                         onRemove = viewModel::askRemove,
@@ -176,6 +185,8 @@ private fun ReadyContent(
     canRequest: Boolean,
     onAllow: () -> Unit,
     onOpenSettings: () -> Unit,
+    batteryRestricted: Boolean,
+    onOpenBatterySettings: () -> Unit,
     onRegister: () -> Unit,
     onCategoryChange: (String, Boolean) -> Unit,
     onRemove: (PushDeviceDto) -> Unit,
@@ -192,10 +203,28 @@ private fun ReadyContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            "Notifications tell you straight away when something changes for you. Every email still arrives as before.",
+            "Notifications tell you when something changes for you. Every email still arrives as before.",
             style = t.bodyUi,
             color = c.textSecondary,
         )
+        if (content.channelOn) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "The app checks your Yuyu server for new ones: about every minute while it's open, and within about " +
+                        "15 minutes while it's closed (sometimes later when the phone is idle).",
+                    style = t.caption,
+                    color = c.textMuted,
+                )
+                if (batteryRestricted) {
+                    YuyuButton(
+                        "Battery settings",
+                        onOpenBatterySettings,
+                        variant = YuyuButtonVariant.Quiet,
+                        size = YuyuButtonSize.Small,
+                    )
+                }
+            }
+        }
 
         val status = statusFor(content, state.registering, osEnabled)
         if (status != null) {
@@ -262,10 +291,9 @@ private fun ReadyContent(
 }
 
 /** Why this phone can't get notifications right now, most fundamental first. */
-internal enum class NotificationsStatus { BuildUnsupported, ChannelOff, OsDisabled, NotRegistered }
+internal enum class NotificationsStatus { ChannelOff, OsDisabled, NotRegistered }
 
 internal fun statusFor(content: NotificationsContent.Ready, registering: Boolean, osEnabled: Boolean): NotificationsStatus? = when {
-    !content.buildSupported -> NotificationsStatus.BuildUnsupported
     !content.channelOn -> NotificationsStatus.ChannelOff
     !osEnabled -> NotificationsStatus.OsDisabled
     content.thisPhone == null || registering -> NotificationsStatus.NotRegistered
@@ -285,9 +313,6 @@ private fun StatusCard(
     val c = YuyuTheme.colors
     val t = YuyuTheme.typography
     val (title, body) = when (status) {
-        NotificationsStatus.BuildUnsupported ->
-            "This version of the app can't get notifications" to
-                "It was built without notification support. You can still remove your other devices here."
         NotificationsStatus.ChannelOff ->
             "Notifications for the app are off on this server" to
                 "Your Yuyu server's administrators haven't turned on notifications for the Android app. Your choices are kept for when they do."
@@ -350,6 +375,30 @@ private fun notificationsAllowed(context: Context): Boolean {
         return false
     }
     return NotificationManagerCompat.from(context).areNotificationsEnabled()
+}
+
+/**
+ * True when Android may delay the background fetch to save battery (the app
+ * isn't exempt from battery optimisation). Reading it needs no permission.
+ */
+private fun batteryOptimised(context: Context): Boolean {
+    val power = context.getSystemService(PowerManager::class.java) ?: return false
+    return !power.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+/**
+ * Android's battery optimisation list, where the person can exempt Yuyu
+ * themselves. (Asking directly would need REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+ * which Play allows only for a few kinds of apps.) Falls back to the app info page.
+ */
+private fun openBatterySettings(context: Context) {
+    try {
+        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+    } catch (e: ActivityNotFoundException) {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }
+    }
 }
 
 /** This app's notification settings, or its app info page where those can't be opened directly. */

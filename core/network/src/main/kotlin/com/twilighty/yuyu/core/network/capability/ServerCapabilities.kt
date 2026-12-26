@@ -37,6 +37,13 @@ enum class MobileFeature(val sinceContract: String, val probePath: String, val m
 
     /** Push devices: `me/push-devices[/:deviceId]`. */
     PUSH_DEVICES("1.10.0", "me/push-devices/_", "PATCH"),
+
+    /**
+     * Notifications the app pulls: `me/push-devices/:deviceId/messages[/ack]`
+     * (PROVISIONAL 1.11.0). Android phones register without a token and fetch
+     * their queued messages; servers without the route can't notify the app.
+     */
+    PULL_NOTIFICATIONS("1.11.0", "me/push-devices/_/messages", "GET"),
 }
 
 /** The answer of [ServerCapabilities.check]. */

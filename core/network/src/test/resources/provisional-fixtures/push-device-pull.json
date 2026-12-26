@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "data": {
+    "device": {
+      "id": "cmpushdevice0004",
+      "platform": "android",
+      "label": "Google Pixel 8 (Android app)",
+      "createdAt": "2026-12-26T08:59:00.000Z",
+      "lastSuccessAt": null,
+      "mutedCategories": [],
+      "thisApp": true
+    }
+  }
+}

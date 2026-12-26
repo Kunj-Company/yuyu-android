@@ -1,6 +1,7 @@
 package com.twilighty.yuyu.core.network.api
 
 import com.twilighty.yuyu.core.network.model.AddGuestRequest
+import com.twilighty.yuyu.core.network.model.AckPushMessagesRequest
 import com.twilighty.yuyu.core.network.model.AddWalkInRequest
 import com.twilighty.yuyu.core.network.model.AgendaDto
 import com.twilighty.yuyu.core.network.model.ApiEnvelope
@@ -46,6 +47,7 @@ import com.twilighty.yuyu.core.network.model.OrganiserTeamDto
 import com.twilighty.yuyu.core.network.model.PublicEventResponseDto
 import com.twilighty.yuyu.core.network.model.PushDeviceResultDto
 import com.twilighty.yuyu.core.network.model.PushDevicesDto
+import com.twilighty.yuyu.core.network.model.PushMessagesDto
 import com.twilighty.yuyu.core.network.model.RefreshRequest
 import com.twilighty.yuyu.core.network.model.RegisterPushDeviceRequest
 import com.twilighty.yuyu.core.network.model.RegistrationStateDto
@@ -196,8 +198,9 @@ interface YuyuMobileApi {
     suspend fun pushDevices(): ApiEnvelope<PushDevicesDto>
 
     /**
-     * Registers this phone's FCM token for this session. Idempotent for the same token.
-     * CONFLICT when the server's Android channel is off (check `available.android` first).
+     * Registers this phone as a pull device bound to this session (provisional 1.11.0: no
+     * token). One per session; registering again returns the same device. CONFLICT when the
+     * server's Android channel is off (check `available.android` first).
      */
     @POST("$PREFIX/me/push-devices")
     suspend fun registerPushDevice(@Body body: RegisterPushDeviceRequest): ApiEnvelope<PushDeviceResultDto>
@@ -212,6 +215,19 @@ interface YuyuMobileApi {
     /** `data` is null. NOT_FOUND when already gone or never the caller's: treat both as removed. */
     @DELETE("$PREFIX/me/push-devices/{deviceId}")
     suspend fun deletePushDevice(@Path("deviceId") deviceId: String): ApiEnvelope<JsonElement>
+
+    // ---- Me: pulled notifications (PROVISIONAL 1.11.0, MobileFeature.PULL_NOTIFICATIONS) ---
+
+    /** Queued, unexpired, unacknowledged messages for this phone, oldest first (at most about 50). */
+    @GET("$PREFIX/me/push-devices/{deviceId}/messages")
+    suspend fun pushMessages(@Path("deviceId") deviceId: String): ApiEnvelope<PushMessagesDto>
+
+    /** `data` is null. Unacknowledged messages come back on the next fetch until they expire. */
+    @POST("$PREFIX/me/push-devices/{deviceId}/messages/ack")
+    suspend fun ackPushMessages(
+        @Path("deviceId") deviceId: String,
+        @Body body: AckPushMessagesRequest,
+    ): ApiEnvelope<JsonElement>
 
     // ---- Public ---------------------------------------------------------------------------
 

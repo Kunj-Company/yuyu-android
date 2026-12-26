@@ -74,9 +74,10 @@ adb shell input keyevent KEYCODE_BACK
 check 2 "back"
 
 step "Notification taps"
-# A tapped push notification: ours (the app's own action) and one Android showed
-# itself (the launcher intent with the payload's data). No server: both open nothing.
-adb shell am start -W -n "$activity" -a com.twilighty.yuyu.action.OPEN_NOTIFICATION --es url /smoke-org/smoke-event --es kind event-message > /dev/null
+# A tapped notification the app posted (its own action, with the server it was
+# fetched from), and a launch carrying notification-like extras with a foreign
+# link, which any app could send. No server: both open nothing.
+adb shell am start -W -n "$activity" -a com.twilighty.yuyu.action.OPEN_NOTIFICATION --es url /smoke-org/smoke-event --es kind event-message --es com.twilighty.yuyu.extra.PUSH_ORIGIN https://yuyu.example:443 > /dev/null
 check 4 "notification tap"
 adb shell am start -W -n "$activity" --es url //evil.example/x --es kind event-message > /dev/null
 check 4 "notification tap with a foreign link"

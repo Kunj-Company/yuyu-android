@@ -3,14 +3,15 @@ package com.twilighty.yuyu.core.network.model
 import kotlinx.serialization.Serializable
 
 /*
- * Push notifications in the app (contract 1.10.0, docs/MOBILE_API.md
- * "GET /me/push-devices"). Older servers answer 404: check
- * [com.twilighty.yuyu.core.network.capability.MobileFeature.PUSH_DEVICES]
+ * Notifications in the app. Push devices arrived in contract 1.10.0
+ * (docs/MOBILE_API.md "GET /me/push-devices"); the Android app pulls its
+ * notifications (PROVISIONAL contract 1.11.0, see [PushMessageDto]) instead of
+ * receiving them through a push service. Older servers answer 404: check
+ * [com.twilighty.yuyu.core.network.capability.MobileFeature.PULL_NOTIFICATIONS]
  * first, then register only when [PushAvailabilityDto.android] is true (the
- * server answers CONFLICT otherwise). A registered phone lasts as long as this
- * app session: register again after every sign-in and whenever FCM hands the
- * app a new token. Notifications carry `data.url` (a path on this server to
- * open), `kind` and `tag`; never a token.
+ * server answers CONFLICT otherwise). A registered phone is bound to this app
+ * session, one per session: register again after every sign-in (the server
+ * returns the same device for the same session).
  */
 
 /** `GET /me/push-devices`. */
@@ -58,18 +59,49 @@ data class PushDeviceDto(
 data class PushDeviceResultDto(val device: PushDeviceDto)
 
 /**
- * `POST /me/push-devices`. [token] is the FCM registration token, a bearer
- * value: never log it. [deviceName] (at most 120 characters) defaults to the
- * session's device name.
+ * `POST /me/push-devices` for a pull device (provisional 1.11.0): no token,
+ * the device is bound to the calling session. [deviceName] (at most 120
+ * characters) defaults to the session's device name.
  */
 @Serializable
 data class RegisterPushDeviceRequest(
-    val token: String,
     val platform: String = MOBILE_PLATFORM,
     val deviceName: String? = null,
-) {
-    override fun toString(): String = "RegisterPushDeviceRequest(platform=$platform, deviceName=$deviceName)"
-}
+)
+
+/**
+ * One queued notification for a pull device
+ * (`GET /me/push-devices/:deviceId/messages`, PROVISIONAL contract 1.11.0).
+ * The server has already applied the device's muted categories and dropped
+ * what belongs to an ended session. Delivery is at least once: a message comes
+ * back on every fetch until it is acknowledged or [expiresAt] passes, so show
+ * each [id] once.
+ */
+@Serializable
+data class PushMessageDto(
+    val id: String,
+    /** What it is about, such as `registration-approved` (server `lib/push/kinds.ts`). */
+    val kind: String = "",
+    /** See [PushCategory]: the notification channel. */
+    val category: String = "",
+    val title: String,
+    val body: String = "",
+    /** Where tapping it goes: a path on this server. */
+    val url: String? = null,
+    /** A repeat with the same tag replaces the earlier notification. */
+    val tag: String? = null,
+    val createdAt: String? = null,
+    /** ISO-8601 instant; past it the message is stale and is not shown. */
+    val expiresAt: String? = null,
+)
+
+/** `GET /me/push-devices/:deviceId/messages`: oldest first, at most about 50. */
+@Serializable
+data class PushMessagesDto(val messages: List<PushMessageDto> = emptyList())
+
+/** `POST /me/push-devices/:deviceId/messages/ack`: `data` is null. */
+@Serializable
+data class AckPushMessagesRequest(val ids: List<String>)
 
 /** `PATCH /me/push-devices/:deviceId`: replaces the categories the device turned off. */
 @Serializable
