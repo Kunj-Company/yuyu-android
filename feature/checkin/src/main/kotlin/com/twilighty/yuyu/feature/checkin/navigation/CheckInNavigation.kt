@@ -35,9 +35,14 @@ fun NavController.navigateToOpenStation() = navigate(OpenStationRoute)
 
 /** Registers the check-in screens (scanner + door station). Owned by `:feature:checkin`. */
 fun NavGraphBuilder.checkInGraph(navController: NavController) {
-    composable<ScannerRoute> {
-        ScannerScreen(onBack = navController::popBackStack)
+    composable<ScannerRoute> { entry ->
+        val route = entry.toRoute<ScannerRoute>()
+        ScannerScreen(
+            onBack = navController::popBackStack,
+            onChooseTarget = { navController.openCheckInTarget(route.orgSlug, route.eventId, it) },
+        )
     }
+    checkInListsGraph(navController)
     stationGraph(navController)
 }
 
