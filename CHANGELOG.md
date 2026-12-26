@@ -16,6 +16,8 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - Check-in: event-group passes work with the offline guest list; a pass the saved list doesn't have asks for a connection instead of being turned away.
 - Check-in: events with separate check-in for each day show which day a result is for, and the offline guest list lets people in again on the next day.
 - Check-in: a note when a pass hasn't been through today's main entry (it never blocks entry).
+- Push notifications, when your Yuyu server sends them to the app: hear straight away when your registration is approved, an event you're going to is cancelled or moved, a session you starred moves, its organisers send a message, an organisation you follow announces an event, or (for organisers) sign-ups are waiting. Tapping one opens the ticket, event or page it's about.
+- Account → Notifications: choose which kinds this phone gets, see your other browsers and phones and remove them, and see why notifications can't arrive when they can't.
 
 ### Changed
 - Certificates: when you type your email, a link to your certificate is emailed to your registration's address. When an event gives certificates only to guests who checked in, the app says so.

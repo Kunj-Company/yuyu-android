@@ -113,6 +113,35 @@ uninstall (losing the app's local data) and install again. The certificate's
 SHA-256 fingerprint is also registered for App Links (`assetlinks.json`) and
 Google sign-in, which break if the key changes.
 
+## Push notification secrets (optional)
+
+Push notifications need the app to be built with a Firebase project's
+settings (see "Push notifications" in the [README](../README.md)). CI passes
+four optional repository secrets to the build. When they aren't set, every
+build works exactly as before, without notifications; when only some are set,
+the build warns and leaves notifications off.
+
+| Secret | Value (from the Firebase console, or the Android app's `google-services.json`) |
+| --- | --- |
+| `YUYU_FIREBASE_PROJECT_ID` | Project ID (`project_info.project_id`) |
+| `YUYU_FIREBASE_APP_ID` | App ID of the Android app `com.twilighty.yuyu` (`client[].client_info.mobilesdk_app_id`, `1:…:android:…`) |
+| `YUYU_FIREBASE_API_KEY` | Web API key (`client[].api_key[].current_key`) |
+| `YUYU_FIREBASE_SENDER_ID` | Project number (`project_info.project_number`) |
+
+```sh
+gh secret set YUYU_FIREBASE_PROJECT_ID --body yuyu-app-12345
+gh secret set YUYU_FIREBASE_APP_ID --body 1:123456789012:android:0123456789abcdef
+gh secret set YUYU_FIREBASE_API_KEY
+gh secret set YUYU_FIREBASE_SENDER_ID --body 123456789012
+```
+
+These values end up inside the APK and aren't secret in the strict sense
+(anyone can read them from an installed app); keeping them as secrets keeps
+them out of the repository and lets forks build without them. Restrict the API
+key in Google Cloud to the Firebase APIs. Keep the same Firebase project for
+good: each Yuyu server's super admin pastes that project's service account, and
+a phone's token only works with the project that issued it.
+
 ## Installing on a phone
 
 1. On the phone, open the release page and download `yuyu-…-release.apk`.

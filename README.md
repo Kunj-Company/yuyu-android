@@ -6,7 +6,7 @@ jobs: signing in to your community's Yuyu server, your registrations and live
 tickets (offline too), and organiser day-of work: check-in at the door, guests,
 emails, the programme with speakers and live countdowns (saved for offline
 use, for everyone on the organising team), live programme delays and closing
-sign-ups.
+sign-ups; and push notifications when the server sends them.
 
 The app talks to the Yuyu mobile API (`/api/mobile/v1`). The contract lives in
 [`docs/MOBILE_API.md`](docs/MOBILE_API.md) and
@@ -38,6 +38,51 @@ ship such a build.
 App Links are verified for one web host, `yuyu.idliapps.com` by default. Build
 for another host with `-Pyuyu.appLinkHost=events.example.org` (see
 [Setting up a Yuyu server for the app](#setting-up-a-yuyu-server-for-the-app)).
+
+## Push notifications
+
+Push notifications (contract 1.10.0, `me/push-devices`) come through Firebase
+Cloud Messaging and are **optional at build time**: the app reads the
+Firebase settings from Gradle properties or environment variables of these
+names, and no `google-services.json` is committed or needed.
+
+| Setting | Value |
+| --- | --- |
+| `YUYU_FIREBASE_PROJECT_ID` | Firebase project ID |
+| `YUYU_FIREBASE_APP_ID` | App ID of the project's Android app for `com.twilighty.yuyu` (`1:…:android:…`) |
+| `YUYU_FIREBASE_API_KEY` | The project's Web API key |
+| `YUYU_FIREBASE_SENDER_ID` | Project number (sender ID) |
+
+```sh
+./gradlew assembleRelease -PYUYU_FIREBASE_PROJECT_ID=yuyu-app-12345 \
+  -PYUYU_FIREBASE_APP_ID=1:123456789012:android:0123456789abcdef \
+  -PYUYU_FIREBASE_API_KEY=AIza… -PYUYU_FIREBASE_SENDER_ID=123456789012
+```
+
+(or put them in `~/.gradle/gradle.properties`, or export them). Without all
+four, the app builds and runs as before; Account → Notifications then says
+that this build doesn't support notifications. CI takes them from repository
+secrets of the same names ([`docs/RELEASING.md`](docs/RELEASING.md)).
+
+To set it up once: create a Firebase project, add an Android app with package
+`com.twilighty.yuyu`, and copy the four values from its `google-services.json`
+(`project_info.project_id`, `client_info.mobilesdk_app_id`,
+`api_key.current_key`, `project_info.project_number`). Then, on **each Yuyu
+server**, a super admin pastes that project's service account key file
+(Firebase console → Project settings → Service accounts → Generate new private
+key) in **Super admin → Settings → Push notifications → Android app** and
+turns the Android channel on. A phone's token belongs to one Firebase project,
+so every Yuyu server must use the service account of the project the app is
+built with.
+
+In the app, the phone registers after every sign-in, on each start with a
+session and whenever Firebase renews its token, and only when the server has
+the Android channel on. Android 13+ asks for the notification permission once,
+after the first registration. Signing out deletes the phone's token (the
+server deletes the device with the session). Notifications have one Android
+channel per category; tapping one opens its page in the app (tickets, event
+pages, feedback, Tickets, Account → Notifications) or in the browser, and only
+for the signed-in server.
 
 ## Connecting to a local Yuyu
 
@@ -121,13 +166,13 @@ phone.
 
 | Module | What it holds |
 |---|---|
-| `:app` | `MainActivity` (splash, edge-to-edge, deep links), Hilt application, top-level navigation and bottom bar (Tickets, Organise, Account) |
+| `:app` | `MainActivity` (splash, edge-to-edge, deep links), Hilt application, top-level navigation and bottom bar (Tickets, Organise, Account), push notifications (`push/`: Firebase set-up, messaging service, channels, notification taps) |
 | `:core:common` | `AppResult`/`AppError`, dispatchers, `EventTimeFormatter` (event-timezone date styles), `AppearanceMode`, `AppBuildInfo` |
 | `:core:designsystem` | `YuyuTheme`, colour/type/spacing/radius/elevation/motion tokens, event accent maths (`AccentMath`, `EventAccentScope`), brand (`DotMark`, `DotLockup`, `DotFace`, `DotLoader`), components, bundled fonts, debug gallery |
 | `:core:network` | Retrofit APIs (`YuyuMobileApi`, `YuyuWebApi`, `StationApi`), DTOs for the whole contract, error envelope parsing, runtime base URL, bearer + refresh authenticator, SSE ticket client, station cookie-jar clients, Coil image loader, `ServerCapabilities` (which newer routes the server has) |
 | `:core:database` | Room: cached own tickets, offline check-in roster, offline check-in queue (schemas exported to `core/database/schemas`) |
-| `:core:data` | Repositories (Auth, Me, PublicEvents, OrganiserEvents, Guests, CheckIn, Station, Broadcasts, DayOf), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker |
-| `:feature:auth` | Server setup, sign-in (email/password, two-step code, Google), Account |
+| `:core:data` | Repositories (Auth, Me, PublicEvents, OrganiserEvents, Guests, CheckIn, Station, Broadcasts, DayOf, Push), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker, push registration (`PushRegistrar`) |
+| `:feature:auth` | Server setup, sign-in (email/password, two-step code, Google), Account, Account → Notifications |
 | `:feature:attendee` | My tickets, discover, event page, registration, live ticket, feedback |
 | `:feature:organiser` | Organisation events, event hub, guests, guest detail, day-of controls |
 | `:feature:checkin` | Organiser scanner, door-station PIN unlock, door station |
