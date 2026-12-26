@@ -16,6 +16,7 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - Check-in: event-group passes work with the offline guest list; a pass the saved list doesn't have asks for a connection instead of being turned away.
 - Check-in: events with separate check-in for each day show which day a result is for, and the offline guest list lets people in again on the next day.
 - Check-in: a note when a pass hasn't been through today's main entry (it never blocks entry).
+- Hackathon judging: judges score projects on the phone. Open "Judge projects" from an event in Organise, or from Organise if you were invited only as a judge. Filter and search the projects, use "Score next project", open the code, demo and video links, give each criterion a score and add a private comment. Your scores save as you go, and you submit the review when every criterion is scored. While judging is open you can still change a submitted review with "Update review"; before judging opens and after it closes, scores are frozen.
 
 ### Changed
 - Certificates: when you type your email, a link to your certificate is emailed to your registration's address. When an event gives certificates only to guests who checked in, the app says so.
