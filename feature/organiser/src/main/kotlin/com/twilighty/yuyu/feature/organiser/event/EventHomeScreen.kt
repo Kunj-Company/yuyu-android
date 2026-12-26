@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MailOutline
@@ -87,6 +88,7 @@ fun EventHomeScreen(
     onOpenEmails: () -> Unit,
     onOpenDayOf: () -> Unit,
     onOpenSchedule: () -> Unit,
+    onOpenJudging: (eventTitle: String) -> Unit = {},
     viewModel: EventHomeViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(orgSlug, eventId) { viewModel.start(orgSlug, eventId) }
@@ -138,6 +140,7 @@ fun EventHomeScreen(
                             onOpenEmails = onOpenEmails,
                             onOpenDayOf = onOpenDayOf,
                             onOpenSchedule = onOpenSchedule,
+                            onOpenJudging = onOpenJudging,
                             onOpenWeb = { viewModel.dashboardUrl()?.let { openInBrowser(context, it) } },
                         )
                     }
@@ -165,6 +168,7 @@ private fun EventHomeContent(
     onOpenEmails: () -> Unit,
     onOpenDayOf: () -> Unit,
     onOpenSchedule: () -> Unit,
+    onOpenJudging: (String) -> Unit,
     onOpenWeb: () -> Unit,
 ) {
     val event = detail.event
@@ -240,6 +244,7 @@ private fun EventHomeContent(
                 if (actions.emails) add(ActionTileSpec("Email guests", "Send an update to your guests", Icons.Outlined.MailOutline, null, onOpenEmails))
                 if (actions.schedule) add(ActionTileSpec("Schedule", "Sessions, speakers and time left, offline too", Icons.Outlined.CalendarMonth, null, onOpenSchedule))
                 if (actions.dayOf) add(ActionTileSpec("Day-of controls", "Running late, feedback, sign-ups", Icons.Outlined.Tune, null, onOpenDayOf))
+                if (actions.judge) add(ActionTileSpec("Judge projects", "Score hackathon projects", Icons.Outlined.EmojiEvents, null) { onOpenJudging(event.title) })
             }
             if (tiles.isNotEmpty()) {
                 Column(Modifier.appearOnEnter(delayMillis = 90), verticalArrangement = Arrangement.spacedBy(8.dp)) {

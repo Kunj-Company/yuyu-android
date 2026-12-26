@@ -54,6 +54,8 @@ data class OrganiserHomeUiState(
     val refreshing: Boolean = false,
     val error: String? = null,
     val switcherOpen: Boolean = false,
+    /** Events the person judges through a Judge invitation (`GET /me` `judging`), which the event list leaves out. */
+    val judgingEvents: Int = 0,
 ) {
     val memberships: List<OrgOption> get() = orgs.filterNot { it.isCollaboration }
     val collaborations: List<OrgOption> get() = orgs.filter { it.isCollaboration }
@@ -108,7 +110,8 @@ class OrganiserHomeViewModel @Inject constructor(
         val pick = listOfNotNull(current, requestedOrg, saved).firstNotNullOfOrNull { slug -> orgs.firstOrNull { it.slug == slug } }
             ?: orgs.firstOrNull()
         val changed = pick?.slug != current
-        state.update { it.copy(loadingOrgs = false, orgs = orgs, selectedOrg = pick, error = null) }
+        val judging = me.judging.filter { it.eventId.isNotBlank() && it.organisation != null }.map { it.eventId }.distinct().size
+        state.update { it.copy(loadingOrgs = false, orgs = orgs, selectedOrg = pick, error = null, judgingEvents = judging) }
         if (changed && pick != null) loadEvents()
         if (pick == null) state.update { it.copy(events = emptyList()) }
     }

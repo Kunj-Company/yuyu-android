@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 data class AppUiState(
     val session: SessionState = SessionState.Loading,
     val appearance: AppearanceMode = AppearanceMode.System,
-    /** Organise tab only for people with organisations or event collaborations. */
+    /** Organise tab only for people with organisations, event collaborations or events to judge. */
     val showOrganise: Boolean = false,
 )
 
@@ -44,7 +44,8 @@ class AppViewModel @Inject constructor(
         AppUiState(
             session = session,
             appearance = appearance,
-            showOrganise = session is SessionState.SignedIn && me != null && (me.organisations.isNotEmpty() || me.collaborations.isNotEmpty()),
+            showOrganise = session is SessionState.SignedIn && me != null &&
+                (me.organisations.isNotEmpty() || me.collaborations.isNotEmpty() || me.judging.isNotEmpty()),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AppUiState())
 

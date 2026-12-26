@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ import com.twilighty.yuyu.feature.organiser.common.listItemMotion
 fun OrganiserHomeScreen(
     requestedOrg: String?,
     onOpenEvent: (orgSlug: String, eventId: String) -> Unit,
+    onOpenJudging: () -> Unit = {},
     viewModel: OrganiserHomeViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(requestedOrg) { viewModel.start(requestedOrg) }
@@ -90,11 +92,22 @@ fun OrganiserHomeScreen(
                 when (shown.homePhase()) {
                     HomePhase.Loading -> LoadingState(label = "Loading your organisations")
                     HomePhase.Error -> ErrorState(shown.error.orEmpty(), onRetry = viewModel::retry)
-                    HomePhase.Empty -> EmptyState(
-                        title = "Nothing to organise yet",
-                        body = "When you join an organisation or are invited to help with an event on the website, it shows up here.",
-                    )
+                    HomePhase.Empty -> if (shown.judgingEvents > 0) {
+                        // Judges who only judge have no organisation here: their way in is GET /me `judging`.
+                        EmptyState(
+                            title = "Ready to judge",
+                            body = if (shown.judgingEvents == 1) "You're a judge for 1 event." else "You're a judge for ${shown.judgingEvents} events.",
+                            actionLabel = "Judge projects",
+                            onAction = onOpenJudging,
+                        )
+                    } else {
+                        EmptyState(
+                            title = "Nothing to organise yet",
+                            body = "When you join an organisation or are invited to help with an event on the website, it shows up here.",
+                        )
+                    }
                     HomePhase.Content -> {
+                        if (shown.judgingEvents > 0) JudgingEntry(shown.judgingEvents, onOpenJudging)
                         SegmentedControl(
                             options = EventsFilter.entries.map { it.label },
                             selectedIndex = shown.filter.ordinal,
@@ -231,6 +244,19 @@ private fun EventsListBody(
             }
         }
     }
+}
+
+/** Events judged through a Judge invitation, which the organisation's event list doesn't include. */
+@Composable
+private fun JudgingEntry(count: Int, onClick: () -> Unit) {
+    ListRow(
+        title = "Judge projects",
+        supporting = if (count == 1) "You're a judge for 1 event" else "You're a judge for $count events",
+        leadingIcon = Icons.Outlined.EmojiEvents,
+        showChevron = true,
+        onClick = onClick,
+        divider = true,
+    )
 }
 
 @Composable

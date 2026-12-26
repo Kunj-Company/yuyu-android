@@ -54,6 +54,10 @@ data class OrganiserExternalNavigation(
     val openBroadcastCompose: (orgSlug: String, eventId: String) -> Unit,
     val openBroadcastHistory: (orgSlug: String, eventId: String) -> Unit,
     val openPublicEvent: (orgSlug: String, eventSlug: String) -> Unit,
+    /** The hackathon judge workspace for one event (`myPermissions.judge`). */
+    val openJudging: (orgSlug: String, eventId: String, eventTitle: String?) -> Unit = { _, _, _ -> },
+    /** The events the person judges through a Judge invitation (`GET /me` `judging`). */
+    val openJudgingEvents: () -> Unit = {},
 )
 
 fun NavController.navigateToEventHome(orgSlug: String, eventId: String) = navigate(EventHomeRoute(orgSlug, eventId))
@@ -76,6 +80,7 @@ fun NavGraphBuilder.organiserGraph(navController: NavController, external: Organ
             OrganiserHomeScreen(
                 requestedOrg = route.orgSlug,
                 onOpenEvent = { org, event -> navController.navigateToEventHome(org, event) },
+                onOpenJudging = external.openJudgingEvents,
             )
         }
         composable<EventHomeRoute> { entry ->
@@ -89,6 +94,7 @@ fun NavGraphBuilder.organiserGraph(navController: NavController, external: Organ
                 onOpenEmails = { external.openBroadcastCompose(route.orgSlug, route.eventId) },
                 onOpenDayOf = { navController.navigateToDayOf(route.orgSlug, route.eventId) },
                 onOpenSchedule = { navController.navigateToSchedule(route.orgSlug, route.eventId) },
+                onOpenJudging = { title -> external.openJudging(route.orgSlug, route.eventId, title) },
             )
         }
         composable<GuestsRoute> { entry ->
