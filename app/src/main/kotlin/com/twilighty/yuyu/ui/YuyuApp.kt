@@ -70,6 +70,9 @@ import com.twilighty.yuyu.feature.broadcasts.navigation.broadcastsGraph
 import com.twilighty.yuyu.feature.broadcasts.navigation.navigateToBroadcastCompose
 import com.twilighty.yuyu.feature.broadcasts.navigation.navigateToBroadcastHistory
 import com.twilighty.yuyu.feature.checkin.navigation.checkInGraph
+import com.twilighty.yuyu.feature.judging.navigation.judgingGraph
+import com.twilighty.yuyu.feature.judging.navigation.navigateToJudgeSubmissions
+import com.twilighty.yuyu.feature.judging.navigation.navigateToJudgingEvents
 import com.twilighty.yuyu.feature.checkin.navigation.navigateToOpenStation
 import com.twilighty.yuyu.feature.checkin.navigation.navigateToScanner
 import com.twilighty.yuyu.feature.checkin.navigation.navigateToStationUnlock
@@ -231,10 +234,13 @@ private fun SignedInApp(state: AppUiState, viewModel: AppViewModel) {
                     openBroadcastCompose = navController::navigateToBroadcastCompose,
                     openBroadcastHistory = navController::navigateToBroadcastHistory,
                     openPublicEvent = { org, event -> navController.navigateToEventDetail(org, event) },
+                    openJudging = navController::navigateToJudgeSubmissions,
+                    openJudgingEvents = navController::navigateToJudgingEvents,
                 ),
             )
             checkInGraph(navController)
             broadcastsGraph(navController)
+            judgingGraph(navController)
             accountScreen(
                 onOpenDesignGallery = { navController.navigate(DesignGalleryRoute) },
                 onOpenStation = { navController.navigateToOpenStation() },
