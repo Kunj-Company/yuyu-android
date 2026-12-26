@@ -10,6 +10,8 @@ import com.twilighty.yuyu.core.data.repository.MeRepository
 import com.twilighty.yuyu.core.data.repository.OrganiserEventsRepository
 import com.twilighty.yuyu.core.data.repository.SavedSchedule
 import com.twilighty.yuyu.core.data.repository.ScheduleRepository
+import com.twilighty.yuyu.core.data.repository.TeamQuery
+import com.twilighty.yuyu.core.data.repository.TeamsRepository
 import com.twilighty.yuyu.core.network.model.EventCountsDto
 import com.twilighty.yuyu.core.network.model.EventPermissionsDto
 import com.twilighty.yuyu.core.network.model.GuestDetailDto
@@ -22,6 +24,10 @@ import com.twilighty.yuyu.core.network.model.OrgEventDto
 import com.twilighty.yuyu.core.network.model.OrgEventsDto
 import com.twilighty.yuyu.core.network.model.OrgRefDto
 import com.twilighty.yuyu.core.network.model.OrgScheduleDto
+import com.twilighty.yuyu.core.network.model.OrganiserTeamDto
+import com.twilighty.yuyu.core.network.model.OrganiserTeamMemberDto
+import com.twilighty.yuyu.core.network.model.TeamFilterCountsDto
+import com.twilighty.yuyu.core.network.model.TeamPageDto
 import com.twilighty.yuyu.core.network.model.RegistrationDto
 import com.twilighty.yuyu.core.network.model.RegistrationStateDto
 import com.twilighty.yuyu.core.network.model.RegistrationsDto
@@ -45,8 +51,16 @@ val AllPermissions = EventPermissionsDto(
 )
 val CheckInOnly = EventPermissionsDto(checkIn = true)
 
-fun guest(id: String, status: String = "CONFIRMED", name: String = "Guest $id", checkedInAt: String? = null) =
-    GuestDto(rsvpId = id, displayName = name, email = "$id@example.test", status = status, checkedInAt = checkedInAt, registeredAt = "2030-04-10T10:00:00Z")
+fun guest(id: String, status: String = "CONFIRMED", name: String = "Guest $id", checkedInAt: String? = null, teamName: String? = null) =
+    GuestDto(
+        rsvpId = id,
+        displayName = name,
+        email = "$id@example.test",
+        status = status,
+        checkedInAt = checkedInAt,
+        registeredAt = "2030-04-10T10:00:00Z",
+        teamName = teamName,
+    )
 
 fun orgEvent(id: String, org: String = "civic-tech", counts: EventCountsDto? = EventCountsDto(10, 2, 1, 3, 40)) = OrgEventDto(
     id = id,
@@ -65,6 +79,7 @@ fun eventDetail(
     registrationOpen: Boolean = true,
     manuallyClosed: Boolean = false,
     feedbackOpen: Boolean = false,
+    registrationMode: String? = null,
 ) = OrgEventDetailResponseDto(
     event = OrgEventDetailDto(
         id = "e1",
@@ -74,6 +89,7 @@ fun eventDetail(
         endDateTime = "2030-05-10T21:00:00Z",
         timezone = "Europe/London",
         status = "PUBLISHED",
+        registrationMode = registrationMode,
         organisation = OrgRefDto("civic-tech", "Civic Tech"),
         registrationOpen = registrationOpen,
         registrationClosedReason = if (registrationOpen) null else "Registration has closed.",
@@ -148,8 +164,18 @@ class FakeGuestsRepository : GuestsRepository {
         return pages(query)
     }
 
-    override suspend fun guest(orgSlug: String, eventId: String, rsvpId: String): AppResult<GuestDetailDto> =
+    var detail: (String) -> AppResult<GuestDetailDto> = { rsvpId ->
         AppResult.Success(GuestDetailDto(rsvpId, "Guest $rsvpId", null, "CONFIRMED", null, "2030-04-10T10:00:00Z"))
+    }
+    var reacceptResult: (String) -> AppResult<GuestDto> = { id -> AppResult.Success(guest(id, "CONFIRMED", name = "Server $id")) }
+
+    override suspend fun guest(orgSlug: String, eventId: String, rsvpId: String): AppResult<GuestDetailDto> = detail(rsvpId)
+
+    override suspend fun reaccept(orgSlug: String, eventId: String, rsvpId: String): AppResult<GuestDto> {
+        calls += "reaccept:$rsvpId"
+        gate?.await()
+        return reacceptResult(rsvpId)
+    }
 
     private suspend fun lifecycle(name: String, id: String, status: String): AppResult<GuestDto> {
         calls += "$name:$id"
@@ -176,6 +202,56 @@ class FakeGuestsRepository : GuestsRepository {
         calls += "restore:$undoId"
         return restoreResult
     }
+}
+
+fun team(
+    id: String,
+    status: String = "PENDING_APPROVAL",
+    name: String = "Team $id",
+    size: Int = 3,
+    minSize: Int? = 2,
+    maxSize: Int? = 5,
+    incomplete: Boolean = false,
+    looking: Boolean = false,
+    members: List<OrganiserTeamMemberDto> = listOf(
+        OrganiserTeamMemberDto("$id-1", "Leader $id", isLeader = true),
+        OrganiserTeamMemberDto("$id-2", "Member $id", checkedIn = true),
+    ),
+) = OrganiserTeamDto(
+    id = id,
+    name = name,
+    status = status,
+    size = size,
+    minSize = minSize,
+    maxSize = maxSize,
+    incomplete = incomplete,
+    lookingForMembers = looking,
+    leaderDisplayName = "Leader $id",
+    members = members,
+)
+
+class FakeTeamsRepository : TeamsRepository {
+    val queries = mutableListOf<TeamQuery>()
+    var counts = TeamFilterCountsDto(all = 3, confirmed = 1, waitlisted = 1, pendingApproval = 1, incomplete = 1, looking = 1)
+    var pages: (TeamQuery) -> AppResult<TeamPageDto> = {
+        AppResult.Success(TeamPageDto(listOf(team("p"), team("w", "WAITLISTED"), team("c", "CONFIRMED")), counts = counts))
+    }
+    var actionResult: (String, String) -> AppResult<OrganiserTeamDto> = { id, status -> AppResult.Success(team(id, status)) }
+    val calls = mutableListOf<String>()
+
+    override suspend fun teams(orgSlug: String, eventId: String, query: TeamQuery): AppResult<TeamPageDto> {
+        queries += query
+        return pages(query)
+    }
+
+    private fun act(name: String, id: String, status: String): AppResult<OrganiserTeamDto> {
+        calls += "$name:$id"
+        return actionResult(id, status)
+    }
+
+    override suspend fun approve(orgSlug: String, eventId: String, teamId: String) = act("approve", teamId, "CONFIRMED")
+    override suspend fun reject(orgSlug: String, eventId: String, teamId: String) = act("reject", teamId, "REJECTED")
+    override suspend fun promote(orgSlug: String, eventId: String, teamId: String) = act("promote", teamId, "CONFIRMED")
 }
 
 class FakeDayOfRepository : DayOfRepository {

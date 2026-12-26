@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.twilighty.yuyu.core.designsystem.component.EmptyState
 import com.twilighty.yuyu.core.designsystem.component.ErrorState
 import com.twilighty.yuyu.core.designsystem.component.LoadingState
+import com.twilighty.yuyu.core.designsystem.component.SegmentedControl
 import com.twilighty.yuyu.core.designsystem.component.YuyuFilterChip
 import com.twilighty.yuyu.core.designsystem.component.YuyuIconButton
 import com.twilighty.yuyu.core.designsystem.component.YuyuSearchField
@@ -56,6 +57,8 @@ import com.twilighty.yuyu.core.designsystem.motion.staggeredEntrance
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
 import com.twilighty.yuyu.feature.organiser.common.RevealVisibility
 import com.twilighty.yuyu.feature.organiser.common.listItemMotion
+import com.twilighty.yuyu.feature.organiser.teams.TeamsPane
+import com.twilighty.yuyu.feature.organiser.teams.TeamsViewModel
 import com.twilighty.yuyu.core.network.model.GuestDto
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -74,16 +77,64 @@ fun GuestsScreen(
     onBack: () -> Unit,
     onOpenGuest: (rsvpId: String) -> Unit,
     viewModel: GuestsViewModel = hiltViewModel(),
+    teamsViewModel: TeamsViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(orgSlug, eventId) { viewModel.start(orgSlug, eventId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val teamsState by teamsViewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val showingTeams = state.view == GuestsView.Teams && state.showTeams
+
+    // Teams loads the first time it's opened; coming back to a list re-reads it,
+    // since a change in one (a team approved, a guest checked in) shows in the other.
+    var lastView by rememberSaveable { mutableStateOf<GuestsView?>(null) }
+    LaunchedEffect(showingTeams) {
+        val view = if (showingTeams) GuestsView.Teams else GuestsView.People
+        val previous = lastView
+        lastView = view
+        if (previous == null || previous == view) {
+            if (showingTeams) teamsViewModel.start(orgSlug, eventId)
+            return@LaunchedEffect
+        }
+        if (showingTeams) {
+            if (teamsViewModel.uiState.value.started) teamsViewModel.refresh() else teamsViewModel.start(orgSlug, eventId)
+        } else {
+            viewModel.refresh()
+        }
+    }
+    LaunchedEffect(state.openTeams) {
+        val request = state.openTeams ?: return@LaunchedEffect
+        teamsViewModel.start(orgSlug, eventId)
+        teamsViewModel.showTeam(request.teamName)
+        viewModel.openTeamsHandled()
+    }
 
     LaunchedEffect(viewModel) {
         launch {
             viewModel.uiState.map { it.message }.filterNotNull().collect { message ->
                 viewModel.messageShown()
                 launch { snackbar.showSnackbar(message) }
+            }
+        }
+        launch {
+            teamsViewModel.uiState.map { it.message }.filterNotNull().collect { message ->
+                teamsViewModel.messageShown()
+                launch { snackbar.showSnackbar(message, withDismissAction = true, duration = SnackbarDuration.Long) }
+            }
+        }
+        launch {
+            // TEAM_MEMBER: say why, and offer the guest's team in Teams.
+            viewModel.uiState.map { it.teamRefusal }.filterNotNull().collect { refusal ->
+                viewModel.teamRefusalShown()
+                launch {
+                    val result = snackbar.showSnackbar(
+                        message = refusal.message,
+                        actionLabel = if (viewModel.uiState.value.showTeams) "Open Teams" else null,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.openTeams(refusal.teamName)
+                }
             }
         }
         viewModel.uiState.map { it.undoOffer }.filterNotNull().distinctUntilChanged().collect { offer ->
@@ -108,7 +159,7 @@ fun GuestsScreen(
                 title = "Guests",
                 onBack = onBack,
                 actions = {
-                    if (state.canManage) {
+                    if (state.canManage && !showingTeams) {
                         YuyuIconButton(Icons.Outlined.PersonAddAlt, "Add guest", onClick = { viewModel.openAddGuest(true) })
                     }
                 },
@@ -117,18 +168,40 @@ fun GuestsScreen(
         snackbarHost = { YuyuSnackbarHost(snackbar) },
         containerColor = YuyuTheme.colors.bgCanvas,
     ) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+      Column(Modifier.fillMaxSize().padding(padding)) {
+        RevealVisibility(state.showTeams) {
+            SegmentedControl(
+                options = GuestsView.entries.map { it.label },
+                selectedIndex = if (showingTeams) GuestsView.Teams.ordinal else GuestsView.People.ordinal,
+                onSelect = { index ->
+                    selectedId = null
+                    viewModel.setView(GuestsView.entries[index])
+                },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            )
+        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val twoPane = maxWidth >= TwoPaneMinWidth
             val listWidth = maxWidth * 0.42f
             if (twoPane) {
                 Row(Modifier.fillMaxSize()) {
-                    GuestsListPane(
-                        state = state,
-                        viewModel = viewModel,
-                        selectedId = selectedId,
-                        onOpenGuest = { selectedId = it },
-                        modifier = Modifier.width(listWidth).fillMaxHeight(),
-                    )
+                    if (showingTeams) {
+                        TeamsPane(
+                            state = teamsState,
+                            viewModel = teamsViewModel,
+                            selectedMemberId = selectedId,
+                            onOpenMember = { selectedId = it },
+                            modifier = Modifier.width(listWidth).fillMaxHeight(),
+                        )
+                    } else {
+                        GuestsListPane(
+                            state = state,
+                            viewModel = viewModel,
+                            selectedId = selectedId,
+                            onOpenGuest = { selectedId = it },
+                            modifier = Modifier.width(listWidth).fillMaxHeight(),
+                        )
+                    }
                     VerticalDivider(color = YuyuTheme.colors.border)
                     // Picking another guest cross-fades the detail pane.
                     YuyuStateTransition(
@@ -150,20 +223,32 @@ fun GuestsScreen(
                                 eventId = eventId,
                                 rsvpId = id,
                                 snackbar = snackbar,
-                                onUpdated = viewModel::onGuestUpdated,
+                                onUpdated = { guest ->
+                                    viewModel.onGuestUpdated(guest)
+                                    teamsViewModel.onMemberUpdated(guest)
+                                },
                                 onRemoved = { removed ->
                                     selectedId = null
                                     viewModel.onGuestRemoved(removed.rsvpId, removed.undoId, removed.guestName)
+                                    teamsViewModel.refresh()
+                                },
+                                onOpenTeams = if (state.showTeams) {
+                                    { teamName -> viewModel.openTeams(teamName) }
+                                } else {
+                                    null
                                 },
                             )
                         }
                       }
                     }
                 }
+            } else if (showingTeams) {
+                TeamsPane(teamsState, teamsViewModel, selectedMemberId = null, onOpenMember = onOpenGuest, modifier = Modifier.fillMaxSize())
             } else {
                 GuestsListPane(state, viewModel, selectedId = null, onOpenGuest = onOpenGuest, modifier = Modifier.fillMaxSize())
             }
         }
+      }
     }
 
     state.confirmRemove?.let { guest ->
@@ -302,6 +387,7 @@ private fun GuestList(state: GuestsUiState, viewModel: GuestsViewModel, selected
                         onDecline = { viewModel.decline(guest) },
                         onPromote = { viewModel.promote(guest) },
                         onRemove = { viewModel.askRemove(guest) },
+                        onManageInTeams = { viewModel.openTeams(guest.teamName) },
                     )
                     HorizontalDivider(color = YuyuTheme.colors.border)
                 }

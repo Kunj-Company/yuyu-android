@@ -16,6 +16,7 @@ import com.twilighty.yuyu.feature.organiser.guests.GuestsScreen
 import com.twilighty.yuyu.feature.organiser.guests.GuestsViewModel
 import com.twilighty.yuyu.feature.organiser.home.OrganiserHomeScreen
 import com.twilighty.yuyu.feature.organiser.schedule.ScheduleScreen
+import com.twilighty.yuyu.feature.organiser.teams.TeamsViewModel
 import kotlinx.serialization.Serializable
 
 /** The organiser nested graph (bottom-nav "Organise" tab). */
@@ -71,6 +72,7 @@ private const val KEY_GUEST_CHANGED = "organiser.guestChanged"
 private const val KEY_REMOVED_RSVP = "organiser.removedRsvp"
 private const val KEY_REMOVED_UNDO = "organiser.removedUndo"
 private const val KEY_REMOVED_NAME = "organiser.removedName"
+private const val KEY_OPEN_TEAMS = "organiser.openTeams"
 
 /** Registers every organiser screen. Owned by `:feature:organiser`. */
 fun NavGraphBuilder.organiserGraph(navController: NavController, external: OrganiserExternalNavigation) {
@@ -100,13 +102,23 @@ fun NavGraphBuilder.organiserGraph(navController: NavController, external: Organ
         composable<GuestsRoute> { entry ->
             val route = entry.toRoute<GuestsRoute>()
             val viewModel: GuestsViewModel = hiltViewModel()
+            val teamsViewModel: TeamsViewModel = hiltViewModel()
             val handle = entry.savedStateHandle
             val changed by handle.getStateFlow(KEY_GUEST_CHANGED, false).collectAsStateWithLifecycle()
+            // A guest's "Manage in Teams" (or a TEAM_MEMBER refusal) on the guest's own screen:
+            // the team's name, or "" when it isn't known.
+            val openTeams by handle.getStateFlow<String?>(KEY_OPEN_TEAMS, null).collectAsStateWithLifecycle()
+            LaunchedEffect(openTeams) {
+                val teamName = openTeams ?: return@LaunchedEffect
+                handle[KEY_OPEN_TEAMS] = null
+                viewModel.openTeams(teamName.ifEmpty { null })
+            }
             val removedUndo by handle.getStateFlow<String?>(KEY_REMOVED_UNDO, null).collectAsStateWithLifecycle()
             LaunchedEffect(changed) {
                 if (changed) {
                     handle[KEY_GUEST_CHANGED] = false
                     viewModel.refresh()
+                    teamsViewModel.refresh()
                 }
             }
             LaunchedEffect(removedUndo) {
@@ -119,6 +131,7 @@ fun NavGraphBuilder.organiserGraph(navController: NavController, external: Organ
                 handle.remove<String>(KEY_REMOVED_RSVP)
                 handle.remove<String>(KEY_REMOVED_NAME)
                 handle[KEY_REMOVED_UNDO] = null
+                teamsViewModel.refresh()
             }
             GuestsScreen(
                 orgSlug = route.orgSlug,
@@ -126,6 +139,7 @@ fun NavGraphBuilder.organiserGraph(navController: NavController, external: Organ
                 onBack = navController::popBackStack,
                 onOpenGuest = { rsvpId -> navController.navigateToGuestDetail(route.orgSlug, route.eventId, rsvpId) },
                 viewModel = viewModel,
+                teamsViewModel = teamsViewModel,
             )
         }
         composable<GuestDetailRoute> { entry ->
@@ -142,6 +156,11 @@ fun NavGraphBuilder.organiserGraph(navController: NavController, external: Organ
                         handle[KEY_REMOVED_NAME] = removed.guestName
                         handle[KEY_REMOVED_UNDO] = removed.undoId
                     }
+                    navController.popBackStack()
+                },
+                onOpenTeams = { teamName ->
+                    // Back to the guest list, switched to Teams on this guest's team.
+                    navController.previousBackStackEntry?.savedStateHandle?.set(KEY_OPEN_TEAMS, teamName.orEmpty())
                     navController.popBackStack()
                 },
             )
