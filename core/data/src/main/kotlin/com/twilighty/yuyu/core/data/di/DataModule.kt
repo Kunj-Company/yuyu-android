@@ -14,6 +14,8 @@ import com.twilighty.yuyu.core.data.repository.AuthRepository
 import com.twilighty.yuyu.core.data.repository.AuthRepositoryImpl
 import com.twilighty.yuyu.core.data.repository.BroadcastsRepository
 import com.twilighty.yuyu.core.data.repository.BroadcastsRepositoryImpl
+import com.twilighty.yuyu.core.data.repository.CheckInListsRepository
+import com.twilighty.yuyu.core.data.repository.CheckInListsRepositoryImpl
 import com.twilighty.yuyu.core.data.repository.CheckInRepository
 import com.twilighty.yuyu.core.data.repository.CheckInRepositoryImpl
 import com.twilighty.yuyu.core.data.repository.DayOfRepository
@@ -90,6 +92,7 @@ abstract class DataBindsModule {
     @Binds abstract fun bindsOrganiserEventsRepository(impl: OrganiserEventsRepositoryImpl): OrganiserEventsRepository
     @Binds abstract fun bindsGuestsRepository(impl: GuestsRepositoryImpl): GuestsRepository
     @Binds abstract fun bindsCheckInRepository(impl: CheckInRepositoryImpl): CheckInRepository
+    @Binds abstract fun bindsCheckInListsRepository(impl: CheckInListsRepositoryImpl): CheckInListsRepository
     @Binds abstract fun bindsStationRepository(impl: StationRepositoryImpl): StationRepository
     @Binds abstract fun bindsBroadcastsRepository(impl: BroadcastsRepositoryImpl): BroadcastsRepository
     @Binds abstract fun bindsDayOfRepository(impl: DayOfRepositoryImpl): DayOfRepository
