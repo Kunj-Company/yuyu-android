@@ -39,16 +39,24 @@ class ApiErrorParserTest {
     }
 
     @Test
-    fun mapsContract15Codes() {
+    fun mapsRefusalCodesWithTheirCode() {
         val pass = ApiErrorParser.parse(409, envelope("PASS_REQUIRED", "Register on the group page: https://yuyu.example/o/g/x"))
         assertEquals(AppError.PassRequired("Register on the group page: https://yuyu.example/o/g/x"), pass)
-        assertEquals(AppError.Conflict("Not registered."), ApiErrorParser.parse(409, envelope("NOT_REGISTERED", "Not registered.")))
-        listOf("TEAM_MEMBER", "TEAM_INCOMPLETE", "CAPACITY_FULL", "JUDGING_CLOSED", "INCOMPLETE_SCORES").forEach {
-            assertEquals(it, AppError.Conflict("m"), ApiErrorParser.parse(409, envelope(it, "m")))
+        assertEquals(
+            AppError.Conflict("Not registered.", "NOT_REGISTERED"),
+            ApiErrorParser.parse(409, envelope("NOT_REGISTERED", "Not registered.")),
+        )
+        listOf("TEAM_MEMBER", "TEAM_INCOMPLETE", "CAPACITY_FULL", "JUDGING_CLOSED", "INCOMPLETE_SCORES", "NO_SESSION").forEach {
+            assertEquals(it, AppError.Conflict("m", it), ApiErrorParser.parse(409, envelope(it, "m")))
         }
-        assertEquals(AppError.NotFound("m"), ApiErrorParser.parse(404, envelope("NOT_VISIBLE", "m")))
+        assertEquals(AppError.NotFound("m", "NOT_VISIBLE"), ApiErrorParser.parse(404, envelope("NOT_VISIBLE", "m")))
+        // A plain CONFLICT or NOT_FOUND carries no code.
+        assertEquals(AppError.Conflict("m"), ApiErrorParser.parse(409, envelope("CONFLICT", "m")))
+        assertEquals(AppError.NotFound("m"), ApiErrorParser.parse(404, envelope("NOT_FOUND", "m")))
         // Without a message every code still has a UI-safe default.
-        assertTrue(ApiErrorParser.parse(409, """{"ok":false,"error":{"code":"NOT_REGISTERED"}}""").message.isNotBlank())
+        listOf("NOT_REGISTERED", "TEAM_MEMBER", "TEAM_INCOMPLETE", "CAPACITY_FULL", "JUDGING_CLOSED", "INCOMPLETE_SCORES", "NO_SESSION", "NOT_VISIBLE").forEach {
+            assertTrue(it, ApiErrorParser.parse(409, """{"ok":false,"error":{"code":"$it"}}""").message.isNotBlank())
+        }
     }
 
     @Test

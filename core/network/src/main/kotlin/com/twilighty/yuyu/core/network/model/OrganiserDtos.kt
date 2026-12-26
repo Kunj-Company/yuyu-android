@@ -22,9 +22,10 @@ data class EventCountsDto(
 }
 
 /**
- * UI hints only: every mutation is re-checked on the server. [manageRegistrations],
- * [sendEmails], [manageFeedback] and [manageRegistrationWindow] are true only
- * for organisation owners/admins; hide those controls otherwise.
+ * UI hints only: every mutation is re-checked on the server. Since custom
+ * organisation roles the server derives each flag from the caller's
+ * organisation permissions as on the web (a built-in OWNER/ADMIN still has
+ * them all); hide a control whose flag is false.
  */
 @Serializable
 data class EventPermissionsDto(
@@ -34,7 +35,7 @@ data class EventPermissionsDto(
     val schedule: Boolean = false,
     val manageFeedback: Boolean = false,
     val manageRegistrationWindow: Boolean = false,
-    /** The caller judges this event's hackathon (judging isn't in the app yet). */
+    /** The caller may open the judging workspace (the `…/judging/…` routes) for this event's hackathon. */
     val judge: Boolean = false,
 )
 
@@ -142,6 +143,11 @@ data class GuestDetailDto(
     val registeredAt: String,
     val isGuest: Boolean = false,
     val answers: List<LabelValueDto> = emptyList(),
+    /** The guest's team on a team event; absent otherwise. */
+    val teamName: String? = null,
+    /** Per-day check-in: `{ "YYYY-MM-DD": "<time>" }` for each day checked in. */
+    val dayCheckIns: Map<String, String>? = null,
+    val firstCheckedInAt: String? = null,
 )
 
 /** Query values for the guest list. */

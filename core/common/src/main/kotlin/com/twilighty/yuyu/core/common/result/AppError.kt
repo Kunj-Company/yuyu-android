@@ -26,11 +26,29 @@ sealed interface AppError {
     /** 403 FORBIDDEN. */
     data class Forbidden(override val message: String = "You don't have permission to do that.") : AppError
 
-    /** 404 NOT_FOUND (also cross-organisation ids). */
-    data class NotFound(override val message: String = "We couldn't find that.") : AppError
+    /**
+     * 404 NOT_FOUND (also cross-organisation ids). [code] names a more specific
+     * refusal the server sent (NOT_VISIBLE: a project this judge may not score);
+     * null for a plain NOT_FOUND. A route the server doesn't have yet also
+     * answers a plain NOT_FOUND: check the feature with the network layer's
+     * `ServerCapabilities` instead of reading this.
+     */
+    data class NotFound(
+        override val message: String = "We couldn't find that.",
+        val code: String? = null,
+    ) : AppError
 
-    /** 409 CONFLICT. */
-    data class Conflict(override val message: String) : AppError
+    /**
+     * 409 CONFLICT. [code] names a more specific refusal the server sent, for
+     * screens that react to it (the network layer's `ApiErrorCode`:
+     * CAPACITY_FULL, NO_SESSION, TEAM_MEMBER, TEAM_INCOMPLETE, JUDGING_CLOSED,
+     * INCOMPLETE_SCORES, NOT_REGISTERED); null for a plain CONFLICT or a code
+     * this app doesn't know. [message] is always the server's text when it sent one.
+     */
+    data class Conflict(
+        override val message: String,
+        val code: String? = null,
+    ) : AppError
 
     /** 409 NEEDS_FORCE: a check-in status override is available. */
     data class NeedsForce(override val message: String) : AppError
