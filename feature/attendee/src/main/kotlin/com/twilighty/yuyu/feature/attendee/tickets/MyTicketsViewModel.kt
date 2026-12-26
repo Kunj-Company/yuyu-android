@@ -8,7 +8,9 @@ import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
 import com.twilighty.yuyu.core.common.result.displayMessage
 import com.twilighty.yuyu.core.data.repository.MeRepository
+import com.twilighty.yuyu.core.data.repository.MyTeamRepository
 import com.twilighty.yuyu.core.network.model.CertificateDto
+import com.twilighty.yuyu.core.network.model.MyTeamDto
 import com.twilighty.yuyu.core.network.model.RegistrationDto
 import com.twilighty.yuyu.feature.attendee.common.CertificateStore
 import com.twilighty.yuyu.feature.attendee.reminders.NotificationPermission
@@ -42,6 +44,8 @@ data class MyTicketsUiState(
     val showNotificationRationale: Boolean = false,
     val certificateBusy: String? = null,
     val message: String? = null,
+    /** The caller's team per rsvpId on team events (the offline cache doesn't keep teams). */
+    val teams: Map<String, MyTeamDto> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = upcoming.isEmpty() && past.isEmpty() && certificates.isEmpty()
 }
@@ -53,6 +57,7 @@ class MyTicketsViewModel @Inject constructor(
     private val reminderPreferences: ReminderPreferences,
     private val notificationPermission: NotificationPermission,
     private val certificateStore: CertificateStore,
+    private val teamRepository: MyTeamRepository,
 ) : ViewModel() {
     private val state = MutableStateFlow(MyTicketsUiState())
     val uiState: StateFlow<MyTicketsUiState> = state.asStateFlow()
@@ -75,6 +80,9 @@ class MyTicketsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            teamRepository.teams.collect { teams -> state.update { it.copy(teams = teams) } }
+        }
+        viewModelScope.launch {
             reminderPreferences.remindersEnabled.collect { enabled -> state.update { it.copy(remindersEnabled = enabled) } }
         }
         refresh(initial = true)
@@ -87,6 +95,7 @@ class MyTicketsViewModel @Inject constructor(
             when (val result = meRepository.registrations()) {
                 is AppResult.Success -> {
                     val data = result.data
+                    teamRepository.remember(data.upcoming + data.past)
                     state.update {
                         it.copy(
                             loading = false,

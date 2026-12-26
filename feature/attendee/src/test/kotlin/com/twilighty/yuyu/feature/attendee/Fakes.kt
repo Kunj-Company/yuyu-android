@@ -3,19 +3,28 @@ package com.twilighty.yuyu.feature.attendee
 import android.net.Uri
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
+import com.twilighty.yuyu.core.data.repository.AgendaRepository
 import com.twilighty.yuyu.core.data.repository.AuthRepository
+import com.twilighty.yuyu.core.data.repository.FollowOutcome
+import com.twilighty.yuyu.core.data.repository.FollowingRepository
+import com.twilighty.yuyu.core.data.repository.MyTeamRepository
 import com.twilighty.yuyu.core.data.repository.CachedRegistrations
 import com.twilighty.yuyu.core.data.repository.MeRepository
 import com.twilighty.yuyu.core.data.repository.PublicEventsRepository
 import com.twilighty.yuyu.core.data.repository.ServerInfo
 import com.twilighty.yuyu.core.data.repository.SessionState
 import com.twilighty.yuyu.core.network.NetworkJson
+import com.twilighty.yuyu.core.network.model.AgendaDto
 import com.twilighty.yuyu.core.network.model.ApiEnvelope
 import com.twilighty.yuyu.core.network.model.AuthConfigDto
 import com.twilighty.yuyu.core.network.model.EventPageDto
 import com.twilighty.yuyu.core.network.model.FeedbackFormDto
 import com.twilighty.yuyu.core.network.model.FeedbackSubmitRequest
 import com.twilighty.yuyu.core.network.model.FeedbackSubmitResultDto
+import com.twilighty.yuyu.core.network.model.FollowedOrganisationDto
+import com.twilighty.yuyu.core.network.model.FollowingDto
+import com.twilighty.yuyu.core.network.model.MyTeamDto
+import com.twilighty.yuyu.core.network.model.MyTeamResultDto
 import com.twilighty.yuyu.core.network.model.MeDto
 import com.twilighty.yuyu.core.network.model.PublicEventResponseDto
 import com.twilighty.yuyu.core.network.model.RegistrationDto
@@ -54,6 +63,9 @@ object Fixtures {
 
     fun publicEvent(): PublicEventResponseDto = data("public-event.json", PublicEventResponseDto.serializer())
     fun registrations(): RegistrationsDto = data("registrations.json", RegistrationsDto.serializer())
+    fun agenda(): AgendaDto = data("agenda.json", AgendaDto.serializer())
+    fun following(): List<FollowedOrganisationDto> = data("following.json", FollowingDto.serializer()).organisations
+    fun myTeam(): MyTeamDto = data("my-team.json", MyTeamResultDto.serializer()).team!!
 }
 
 class FakeAuthRepository(user: UserDto? = UserDto("u1", name = "Ada Lovelace", email = "ada@example.org")) : AuthRepository {
@@ -177,4 +189,89 @@ class FakeCertificateStore : CertificateStore {
         return AppResult.Failure(AppError.Unknown("not in tests"))
     }
     override suspend fun prepareShare(url: String, title: String): AppResult<Uri> = AppResult.Failure(AppError.Unknown("not in tests"))
+}
+
+class FakeMyTeamRepository(initial: Map<String, MyTeamDto> = emptyMap()) : MyTeamRepository {
+    private val state = MutableStateFlow(initial)
+    override val teams: StateFlow<Map<String, MyTeamDto>> = state
+    var remote: (String) -> AppResult<MyTeamDto?> = { AppResult.Success(null) }
+    val refreshed = mutableListOf<String>()
+    override fun remember(registrations: List<RegistrationDto>) {
+        state.value = registrations.mapNotNull { r -> r.team?.let { r.rsvpId to it } }.toMap()
+    }
+    override suspend fun refresh(rsvpId: String): AppResult<MyTeamDto?> {
+        refreshed += rsvpId
+        val r = remote(rsvpId)
+        if (r is AppResult.Success) state.value = r.data?.let { state.value + (rsvpId to it) } ?: (state.value - rsvpId)
+        return r
+    }
+}
+
+/** Fake agendas: [available] answers the capability check; [server] holds starred sessions per rsvpId. */
+class FakeAgendaRepository(
+    var available: Boolean = true,
+    var agendaAnswer: (String) -> AppResult<AgendaDto> = { AppResult.Success(AgendaDto(open = true)) },
+) : AgendaRepository {
+    val cache = mutableMapOf<String, AgendaDto>()
+    val calls = mutableListOf<String>()
+    /** Answer for star and unstar; by default the agenda with the session added or removed. */
+    var change: ((rsvpId: String, sessionId: String, star: Boolean) -> AppResult<AgendaDto>)? = null
+    var current: AgendaDto = AgendaDto(open = true)
+
+    override suspend fun isAvailable(): Boolean = available
+    /** When set, [agenda] waits for it (to see what shows before the server answers). */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    override suspend fun agenda(rsvpId: String): AppResult<AgendaDto> {
+        gate?.await()
+        calls += "get $rsvpId"
+        return agendaAnswer(rsvpId).also { if (it is AppResult.Success) { current = it.data; cache[rsvpId] = it.data } }
+    }
+    override suspend fun cachedAgenda(rsvpId: String): AgendaDto? = cache[rsvpId]
+    override suspend fun star(rsvpId: String, sessionId: String) = mutate(rsvpId, sessionId, true)
+    override suspend fun unstar(rsvpId: String, sessionId: String) = mutate(rsvpId, sessionId, false)
+
+    private fun mutate(rsvpId: String, sessionId: String, star: Boolean): AppResult<AgendaDto> {
+        calls += (if (star) "star " else "unstar ") + sessionId
+        val result = change?.invoke(rsvpId, sessionId, star) ?: AppResult.Success(
+            current.copy(
+                sessions = if (star) {
+                    current.sessions + com.twilighty.yuyu.core.network.model.AgendaSessionDto(sessionId, title = sessionId, startDateTime = "2030-05-10T17:00:00.000Z", endDateTime = "2030-05-10T17:30:00.000Z")
+                } else {
+                    current.sessions.filterNot { it.id == sessionId }
+                },
+            ),
+        )
+        if (result is AppResult.Success) current = result.data
+        return result
+    }
+}
+
+class FakeFollowingRepository(
+    var available: Boolean = true,
+    var list: AppResult<List<FollowedOrganisationDto>> = AppResult.Success(emptyList()),
+) : FollowingRepository {
+    private val slugs = MutableStateFlow<Set<String>?>(null)
+    override val followedSlugs: StateFlow<Set<String>?> = slugs
+    var followAnswer: AppResult<FollowOutcome> = AppResult.Success(FollowOutcome.Following)
+    var unfollowAnswer: AppResult<Unit> = AppResult.Success(Unit)
+    val calls = mutableListOf<String>()
+
+    override suspend fun isAvailable(): Boolean = available
+    override suspend fun following(): AppResult<List<FollowedOrganisationDto>> {
+        calls += "list"
+        return list.also { r -> if (r is AppResult.Success) slugs.value = r.data.map { it.slug }.toSet() }
+    }
+    override suspend fun isFollowing(orgSlug: String): AppResult<Boolean> = when (val r = following()) {
+        is AppResult.Success -> AppResult.Success(r.data.any { it.slug == orgSlug })
+        is AppResult.Failure -> r
+    }
+    override suspend fun follow(orgSlug: String): AppResult<FollowOutcome> {
+        calls += "follow $orgSlug"
+        return followAnswer
+    }
+    override suspend fun unfollow(orgSlug: String): AppResult<Unit> {
+        calls += "unfollow $orgSlug"
+        return unfollowAnswer
+    }
 }

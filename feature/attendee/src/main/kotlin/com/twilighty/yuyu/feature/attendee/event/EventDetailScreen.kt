@@ -32,14 +32,18 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
@@ -77,6 +82,7 @@ import com.twilighty.yuyu.core.designsystem.component.YuyuChip
 import com.twilighty.yuyu.core.designsystem.component.YuyuChipStyle
 import com.twilighty.yuyu.core.designsystem.component.YuyuIconButton
 import com.twilighty.yuyu.core.designsystem.component.YuyuProgressBar
+import com.twilighty.yuyu.core.designsystem.component.YuyuSnackbarHost
 import com.twilighty.yuyu.core.designsystem.component.YuyuTopBar
 import com.twilighty.yuyu.core.designsystem.motion.LocalReducedMotion
 import com.twilighty.yuyu.core.designsystem.motion.YuyuSpecs
@@ -91,7 +97,10 @@ import com.twilighty.yuyu.core.network.model.PublicEventDto
 import com.twilighty.yuyu.core.network.model.PublicEventResponseDto
 import com.twilighty.yuyu.core.network.model.PublicSessionDto
 import com.twilighty.yuyu.core.network.model.RsvpStatus
+import com.twilighty.yuyu.feature.attendee.agenda.AgendaStars
+import com.twilighty.yuyu.feature.attendee.agenda.StarToggle
 import com.twilighty.yuyu.feature.attendee.common.AnimatedReveal
+import com.twilighty.yuyu.feature.attendee.navigation.MyAgendaRoute
 import com.twilighty.yuyu.feature.attendee.common.addToCalendar
 import com.twilighty.yuyu.feature.attendee.common.isSafeHttpUrl
 import com.twilighty.yuyu.feature.attendee.common.shareText
@@ -104,6 +113,7 @@ internal fun EventDetailRoute(
     onRegister: () -> Unit,
     onOpenTicket: (String) -> Unit,
     onFeedback: () -> Unit,
+    onOpenAgenda: (MyAgendaRoute) -> Unit,
     viewModel: EventDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -113,7 +123,24 @@ internal fun EventDetailRoute(
         if (resumedOnce[0]) viewModel.load() else resumedOnce[0] = true
         onPauseOrDispose { }
     }
-    EventDetailScreen(state, onBack, onRegister, onOpenTicket, onFeedback, onRetry = viewModel::load)
+    EventDetailScreen(
+        state,
+        onBack,
+        onRegister,
+        onOpenTicket,
+        onFeedback,
+        onRetry = viewModel::load,
+        onToggleStar = viewModel::toggleStar,
+        onToggleFollow = viewModel::toggleFollow,
+        onOpenAgenda = {
+            val data = state.data
+            val rsvpId = state.agenda?.rsvpId
+            if (data != null && rsvpId != null) {
+                onOpenAgenda(MyAgendaRoute(rsvpId, data.event.organisation.slug, data.event.slug, data.event.title, data.event.timezone))
+            }
+        },
+        onMessageShown = viewModel::onMessageShown,
+    )
 }
 
 @Composable
@@ -124,9 +151,19 @@ internal fun EventDetailScreen(
     onOpenTicket: (String) -> Unit,
     onFeedback: () -> Unit,
     onRetry: () -> Unit,
+    onToggleStar: (String) -> Unit = {},
+    onToggleFollow: () -> Unit = {},
+    onOpenAgenda: () -> Unit = {},
+    onMessageShown: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val data = state.data
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(state.message) {
+        val message = state.message ?: return@LaunchedEffect
+        snackbar.showSnackbar(message)
+        onMessageShown()
+    }
     EventAccentScope(data?.event?.accentColor) {
         Scaffold(
             topBar = {
@@ -152,6 +189,7 @@ internal fun EventDetailScreen(
                     shown[0]?.let { RegisterBar(it, onRegister, onOpenTicket) }
                 }
             },
+            snackbarHost = { YuyuSnackbarHost(snackbar) },
             containerColor = YuyuTheme.colors.bgCanvas,
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
@@ -175,7 +213,7 @@ internal fun EventDetailScreen(
                             actionLabel = if (shown.notFound) null else "Try again",
                             onAction = if (shown.notFound) null else onRetry,
                         )
-                        else -> EventContent(shownData, onFeedback)
+                        else -> EventContent(shownData, onFeedback, shown.agenda, shown.follow, onToggleStar, onToggleFollow, onOpenAgenda)
                     }
                 }
             }
@@ -194,7 +232,15 @@ private val EventDetailUiState.phase: DetailPhase
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EventContent(data: PublicEventResponseDto, onFeedback: () -> Unit) {
+private fun EventContent(
+    data: PublicEventResponseDto,
+    onFeedback: () -> Unit,
+    agenda: AgendaStars?,
+    follow: FollowState?,
+    onToggleStar: (String) -> Unit,
+    onToggleFollow: () -> Unit,
+    onOpenAgenda: () -> Unit,
+) {
     val c = YuyuTheme.colors
     val a = YuyuTheme.accent
     val event = data.event
@@ -219,7 +265,7 @@ private fun EventContent(data: PublicEventResponseDto, onFeedback: () -> Unit) {
                 event.tags.forEach { YuyuChip(it) }
             }
             Text(event.title, style = YuyuTheme.typography.displayM, color = a.accentText, modifier = Modifier.semantics { heading() })
-            Text("Hosted by ${event.organisation.name}", style = YuyuTheme.typography.bodyUi, color = c.textSecondary)
+            HostedBy(event.organisation.name, follow, onToggleFollow)
         }
 
         if (start != null) {
@@ -262,7 +308,7 @@ private fun EventContent(data: PublicEventResponseDto, onFeedback: () -> Unit) {
         }
 
         if (data.schedule.any { it.sessions.isNotEmpty() }) {
-            Schedule(data, event, Modifier.appearOnEnter(delayMillis = 190))
+            Schedule(data, event, agenda?.takeIf { it.open }, onToggleStar, onOpenAgenda, Modifier.appearOnEnter(delayMillis = 190))
         }
 
         if (data.speakers.isNotEmpty()) {
@@ -350,19 +396,69 @@ private fun Description(html: String) {
     Text(text, style = YuyuTheme.typography.body, color = c.text, modifier = Modifier.testTag("event-description"))
 }
 
+/**
+ * "Hosted by …" with the Follow / Following button (docs/FOLLOWERS.md): only
+ * on servers with following, for a signed-in person, once it's known whether
+ * they already follow.
+ */
 @Composable
-private fun Schedule(data: PublicEventResponseDto, event: PublicEventDto, modifier: Modifier = Modifier) {
+private fun HostedBy(organisationName: String, follow: FollowState?, onToggleFollow: () -> Unit) {
+    val c = YuyuTheme.colors
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Hosted by $organisationName", style = YuyuTheme.typography.bodyUi, color = c.textSecondary, modifier = Modifier.weight(1f))
+        AnimatedReveal(follow != null) {
+            if (follow != null) {
+                YuyuButton(
+                    if (follow.following) "Following" else "Follow",
+                    onToggleFollow,
+                    variant = YuyuButtonVariant.Secondary,
+                    size = YuyuButtonSize.Small,
+                    loading = follow.busy,
+                    leadingIcon = if (follow.following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone,
+                    modifier = Modifier
+                        .testTag("follow-button")
+                        .semantics {
+                            stateDescription = if (follow.following) "Following $organisationName" else "Not following $organisationName"
+                        },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Schedule(
+    data: PublicEventResponseDto,
+    event: PublicEventDto,
+    agenda: AgendaStars?,
+    onToggleStar: (String) -> Unit,
+    onOpenAgenda: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = YuyuTheme.colors
     val first = data.schedule.flatMap { it.sessions }.firstNotNullOfOrNull { EventTimeFormatter.parseInstant(it.startDateTime) }
     Column(modifier.animateContentSize(YuyuSpecs.standard()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader("Schedule")
+        if (agenda != null) {
+            SectionHeader("Schedule", actionLabel = if (agenda.count > 0) "My agenda (${agenda.count})" else "My agenda", onAction = onOpenAgenda)
+        } else {
+            SectionHeader("Schedule")
+        }
         first?.let { Text("All times ${EventTimeFormatter.zoneLabel(it, event.timezone)}", style = YuyuTheme.typography.caption, color = c.textMuted) }
+        if (agenda != null) {
+            Text("Star the sessions you want to catch to build your own agenda.", style = YuyuTheme.typography.caption, color = c.textMuted)
+        }
         data.schedule.filter { it.sessions.isNotEmpty() }.forEachIndexed { index, track ->
             if (data.schedule.size > 1 || track.trackName != null) {
                 YuyuChip(track.trackName ?: "Programme", style = if (index == 0) YuyuChipStyle.Accent else YuyuChipStyle.Neutral)
             }
             track.sessions.forEach { session ->
-                SessionRow(session, event.timezone, hall = track.trackName)
+                SessionRow(
+                    session,
+                    event.timezone,
+                    hall = track.trackName,
+                    starred = agenda?.let { session.id in it.starred },
+                    onToggleStar = { onToggleStar(session.id) },
+                )
                 HorizontalDivider(color = c.border)
             }
         }
@@ -370,7 +466,13 @@ private fun Schedule(data: PublicEventResponseDto, event: PublicEventDto, modifi
 }
 
 @Composable
-private fun SessionRow(session: PublicSessionDto, timezone: String, hall: String?) {
+private fun SessionRow(
+    session: PublicSessionDto,
+    timezone: String,
+    hall: String?,
+    starred: Boolean? = null,
+    onToggleStar: () -> Unit = {},
+) {
     val c = YuyuTheme.colors
     val start = EventTimeFormatter.parseInstant(session.startDateTime)
     val end = EventTimeFormatter.parseInstant(session.endDateTime)
@@ -398,6 +500,8 @@ private fun SessionRow(session: PublicSessionDto, timezone: String, hall: String
                 StatusChip(delayLabel(session.delayMinutes), StatusTone.Warning)
             }
         }
+        // Null: this event offers no personal agenda (or the server has none).
+        if (starred != null) StarToggle(starred, session.title, onToggleStar)
     }
 }
 

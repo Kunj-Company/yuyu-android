@@ -97,6 +97,8 @@ import com.twilighty.yuyu.core.designsystem.theme.rememberReducedMotion
 import com.twilighty.yuyu.core.designsystem.util.openInBrowser
 import com.twilighty.yuyu.core.network.model.RsvpStatus
 import com.twilighty.yuyu.feature.attendee.common.AnimatedReveal
+import com.twilighty.yuyu.feature.attendee.common.AnimatedRevealValue
+import com.twilighty.yuyu.feature.attendee.navigation.MyAgendaRoute
 import com.twilighty.yuyu.feature.attendee.common.addToCalendar
 import com.twilighty.yuyu.feature.attendee.common.isSafeHttpUrl
 import com.twilighty.yuyu.feature.attendee.common.rsvpStatusLabel
@@ -107,6 +109,7 @@ import com.twilighty.yuyu.feature.attendee.common.successPop
 internal fun TicketRoute(
     onBack: () -> Unit,
     onOpenEvent: (String, String) -> Unit,
+    onOpenAgenda: (MyAgendaRoute) -> Unit,
     viewModel: TicketViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -126,6 +129,14 @@ internal fun TicketRoute(
         onDismissCancel = viewModel::dismissCancel,
         onAnimationDone = viewModel::onCheckInAnimationDone,
         onMessageShown = viewModel::onMessageShown,
+        onOpenAgenda = {
+            val ticket = state.context
+            val event = ticket?.event
+            val rsvpId = ticket?.rsvpId
+            if (event != null && rsvpId != null) {
+                onOpenAgenda(MyAgendaRoute(rsvpId, event.organisation.slug, event.slug, event.title, event.timezone))
+            }
+        },
     )
 }
 
@@ -140,6 +151,7 @@ internal fun TicketScreen(
     onDismissCancel: () -> Unit,
     onAnimationDone: () -> Unit,
     onMessageShown: () -> Unit,
+    onOpenAgenda: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val event = state.context?.event
@@ -179,7 +191,7 @@ internal fun TicketScreen(
                 if (shown.loading) {
                     LoadingState(label = "Opening your ticket")
                 } else {
-                    TicketContent(token, shown, onOpenEvent, onAskCancel, onAnimationDone, Modifier)
+                    TicketContent(token, shown, onOpenEvent, onAskCancel, onAnimationDone, onOpenAgenda, Modifier)
                 }
             }
         }
@@ -206,6 +218,7 @@ private fun TicketContent(
     onOpenEvent: (String, String) -> Unit,
     onAskCancel: () -> Unit,
     onAnimationDone: () -> Unit,
+    onOpenAgenda: () -> Unit,
     modifier: Modifier,
 ) {
     val c = YuyuTheme.colors
@@ -338,6 +351,15 @@ private fun TicketContent(
                 )
             } else if (state.shareUrl != null) {
                 YuyuButton("Open on the website", { openInBrowser(context, state.shareUrl) }, variant = YuyuButtonVariant.Secondary, fullWidth = true)
+            }
+            AnimatedRevealValue(state.team) { team -> TicketTeamCard(team, manageUrl = state.shareUrl) }
+            AnimatedRevealValue(state.agendaItems) { items ->
+                TicketAgendaCard(
+                    items = items,
+                    timezone = event?.timezone ?: "UTC",
+                    onOpenAgenda = onOpenAgenda,
+                    onStarSessions = event?.let { { onOpenEvent(it.organisation.slug, it.slug) } },
+                )
             }
             AnimatedReveal(state.canCancel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
