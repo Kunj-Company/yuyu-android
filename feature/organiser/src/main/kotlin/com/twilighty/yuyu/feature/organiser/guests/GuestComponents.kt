@@ -20,11 +20,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HowToReg
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -97,6 +100,7 @@ fun GuestRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    onManageInTeams: () -> Unit = {},
 ) {
     val c = YuyuTheme.colors
     val t = YuyuTheme.typography
@@ -107,6 +111,7 @@ fun GuestRow(
             add(CustomAccessibilityAction("Decline") { onDecline(); true })
         }
         if (actions.promote) add(CustomAccessibilityAction("Give a spot") { onPromote(); true })
+        if (actions.manageInTeams) add(CustomAccessibilityAction("Manage in Teams") { onManageInTeams(); true })
         if (actions.remove) add(CustomAccessibilityAction("Remove RSVP") { onRemove(); true })
     }
     // A brief tint in the new status's colour confirms an approval, decline or check-in.
@@ -135,6 +140,7 @@ fun GuestRow(
             Column(Modifier.weight(1f)) {
                 Text(name, style = t.bodyUiMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 guest.email?.let { Text(it, style = t.caption, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                guest.teamName?.let { TeamNameLine(it) }
                 val checkedIn = checkedInLabel(guest.checkedInAt, timezone)
                 RevealVisibility(checkedIn != null) {
                     Text(checkedIn.orEmpty(), style = t.caption, color = c.successFg)
@@ -155,6 +161,9 @@ fun GuestRow(
                 }
                 if (actions.promote) {
                     YuyuButton("Give a spot", onPromote, variant = YuyuButtonVariant.Secondary, size = YuyuButtonSize.Small, enabled = !busy, loading = busy)
+                }
+                if (actions.manageInTeams) {
+                    YuyuButton("Manage in Teams", onManageInTeams, variant = YuyuButtonVariant.Secondary, size = YuyuButtonSize.Small, enabled = !busy)
                 }
                 if (actions.remove) {
                     YuyuIconButton(Icons.Outlined.DeleteOutline, "Remove $name", onClick = onRemove, enabled = !busy, tint = c.textMuted)
@@ -178,6 +187,8 @@ fun GuestDetailContent(
     onPromote: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    onReaccept: () -> Unit = {},
+    onManageInTeams: (() -> Unit)? = null,
 ) {
     val c = YuyuTheme.colors
     val t = YuyuTheme.typography
@@ -204,6 +215,10 @@ fun GuestDetailContent(
 
         YuyuCard(Modifier.appearOnEnter(delayMillis = 60).animateContentSize(YuyuSpecs.standard())) {
             DetailLine("Status", guestStatusLabel(guest.status).text)
+            guest.teamName?.let {
+                HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 8.dp))
+                DetailLine("Team", it)
+            }
             HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 8.dp))
             DetailLine("Registered", formatMoment(guest.registeredAt, timezone) ?: "—")
             HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 8.dp))
@@ -230,6 +245,34 @@ fun GuestDetailContent(
         RevealVisibility(actions.promote) {
             YuyuButton("Give a spot", onPromote, variant = YuyuButtonVariant.Secondary, enabled = !busy, fullWidth = true)
         }
+        RevealVisibility(actions.reaccept) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                YuyuButton("Re-accept", onReaccept, variant = YuyuButtonVariant.Secondary, leadingIcon = Icons.AutoMirrored.Outlined.Undo, enabled = !busy, loading = busy, fullWidth = true)
+                Text(
+                    "Reverses the decline. They get a place if there's room, otherwise they join the waitlist.",
+                    style = t.caption,
+                    color = c.textMuted,
+                )
+            }
+        }
+        RevealVisibility(actions.declinedWithTeam) {
+            Text(
+                "${guest.displayName} was declined with ${guest.teamName ?: "their team"}, and a declined team can't be re-accepted. " +
+                    "To give them a place, move them to another team on the website.",
+                style = t.caption,
+                color = c.textMuted,
+            )
+        }
+        RevealVisibility(actions.manageInTeams && onManageInTeams != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                YuyuButton("Manage in Teams", { onManageInTeams?.invoke() }, variant = YuyuButtonVariant.Secondary, leadingIcon = Icons.Outlined.Groups, enabled = !busy, fullWidth = true)
+                Text(
+                    "${guest.displayName}'s place changes with the whole team: approve, decline or give a place to ${guest.teamName ?: "the team"} in Teams.",
+                    style = t.caption,
+                    color = c.textMuted,
+                )
+            }
+        }
 
         if (guest.answers.isNotEmpty()) {
             Column(Modifier.appearOnEnter(delayMillis = 90), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,6 +291,20 @@ fun GuestDetailContent(
             YuyuButton("Remove RSVP", onRemove, variant = YuyuButtonVariant.DangerQuiet, leadingIcon = Icons.Outlined.DeleteOutline, enabled = !busy)
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** The guest's team on a team event, under their name in the list. */
+@Composable
+private fun TeamNameLine(teamName: String) {
+    val c = YuyuTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+    ) {
+        Icon(Icons.Outlined.Groups, contentDescription = "Team", tint = c.textSecondary, modifier = Modifier.size(14.dp))
+        Text(teamName, style = YuyuTheme.typography.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
