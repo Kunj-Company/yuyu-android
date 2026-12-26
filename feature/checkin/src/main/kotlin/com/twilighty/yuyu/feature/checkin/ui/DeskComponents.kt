@@ -64,12 +64,15 @@ internal fun FindGuestPanel(
     fastMode: Boolean,
     onFastModeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** The ways this desk finds guests (room mode has no search). */
+    modes: List<DeskMode> = DeskMode.entries,
+    fastModeDescription: String = "Check in valid tickets straight away, without the confirm tap.",
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SegmentedControl(
-            options = DeskMode.entries.map { it.label },
-            selectedIndex = mode.ordinal,
-            onSelect = { onModeChange(DeskMode.entries[it]) },
+            options = modes.map { it.label },
+            selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
+            onSelect = { onModeChange(modes[it]) },
         )
         when (mode) {
             DeskMode.Scan -> {
@@ -80,7 +83,7 @@ internal fun FindGuestPanel(
                 )
                 YuyuSwitchRow(
                     title = "Fast mode",
-                    description = "Check in valid tickets straight away, without the confirm tap.",
+                    description = fastModeDescription,
                     checked = fastMode,
                     onCheckedChange = onFastModeChange,
                 )

@@ -46,6 +46,7 @@ fun NavGraphBuilder.checkInGraph(navController: NavController) {
         val route = entry.toRoute<ScannerRoute>()
         ScannerScreen(
             onBack = navController::popBackStack,
+            onChooseTarget = { navController.openCheckInTarget(route.orgSlug, route.eventId, it) },
             onAddWalkIn = { navController.navigateToWalkIn(route.orgSlug, route.eventId) },
         )
     }
@@ -59,6 +60,7 @@ fun NavGraphBuilder.checkInGraph(navController: NavController) {
             },
         )
     }
+    checkInListsGraph(navController)
     stationGraph(navController)
 }
 
