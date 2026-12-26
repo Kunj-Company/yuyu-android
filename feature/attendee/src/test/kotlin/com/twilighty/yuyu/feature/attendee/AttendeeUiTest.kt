@@ -15,10 +15,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
+import com.twilighty.yuyu.core.forms.AnswerState
+import com.twilighty.yuyu.core.forms.DynamicForm
+import com.twilighty.yuyu.core.forms.fieldTag
 import com.twilighty.yuyu.core.network.model.RsvpStatus
-import com.twilighty.yuyu.feature.attendee.form.AnswerState
-import com.twilighty.yuyu.feature.attendee.form.DynamicForm
-import com.twilighty.yuyu.feature.attendee.form.fieldTag
 import com.twilighty.yuyu.feature.attendee.ticket.TicketContext
 import com.twilighty.yuyu.feature.attendee.ticket.TicketScreen
 import com.twilighty.yuyu.feature.attendee.ticket.TicketUiState

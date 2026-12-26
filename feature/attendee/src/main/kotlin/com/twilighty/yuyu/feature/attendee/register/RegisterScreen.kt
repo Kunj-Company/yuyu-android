@@ -64,12 +64,12 @@ import com.twilighty.yuyu.core.designsystem.theme.YuyuRadius
 import com.twilighty.yuyu.core.designsystem.theme.YuyuSpacing
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
 import com.twilighty.yuyu.core.designsystem.util.openInBrowser
+import com.twilighty.yuyu.core.forms.DynamicForm
 import com.twilighty.yuyu.core.network.model.RsvpStatus
 import com.twilighty.yuyu.feature.attendee.common.AnimatedRevealValue
 import com.twilighty.yuyu.feature.attendee.common.eventWhen
 import com.twilighty.yuyu.feature.attendee.common.successPop
 import com.twilighty.yuyu.feature.attendee.event.RegisterCta
-import com.twilighty.yuyu.feature.attendee.form.DynamicForm
 
 @Composable
 internal fun RegisterRoute(
@@ -97,7 +97,7 @@ internal fun RegisterScreen(
     onRetry: () -> Unit,
     onNameChange: (String) -> Unit,
     onEmailChange: (String) -> Unit,
-    onAnswersChange: (com.twilighty.yuyu.feature.attendee.form.AnswerState) -> Unit,
+    onAnswersChange: (com.twilighty.yuyu.core.forms.AnswerState) -> Unit,
     onSubmit: () -> Unit,
     onOpenTicket: (String) -> Unit,
 ) {
@@ -160,7 +160,7 @@ private fun RegisterForm(
     state: RegisterUiState,
     onNameChange: (String) -> Unit,
     onEmailChange: (String) -> Unit,
-    onAnswersChange: (com.twilighty.yuyu.feature.attendee.form.AnswerState) -> Unit,
+    onAnswersChange: (com.twilighty.yuyu.core.forms.AnswerState) -> Unit,
 ) {
     val c = YuyuTheme.colors
     val event = state.event ?: return

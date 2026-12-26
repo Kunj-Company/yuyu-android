@@ -1,11 +1,11 @@
 package com.twilighty.yuyu.feature.attendee
 
+import com.twilighty.yuyu.core.forms.AnswerState
+import com.twilighty.yuyu.core.forms.FormLogic
+import com.twilighty.yuyu.core.forms.FormRules
 import com.twilighty.yuyu.core.network.model.FieldSettingsDto
 import com.twilighty.yuyu.core.network.model.FieldType
 import com.twilighty.yuyu.core.network.model.ShowIfDto
-import com.twilighty.yuyu.feature.attendee.form.AnswerState
-import com.twilighty.yuyu.feature.attendee.form.FormLogic
-import com.twilighty.yuyu.feature.attendee.form.FormRules
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals

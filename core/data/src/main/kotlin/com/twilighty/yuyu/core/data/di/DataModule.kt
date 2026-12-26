@@ -32,6 +32,8 @@ import com.twilighty.yuyu.core.data.repository.StationRepository
 import com.twilighty.yuyu.core.data.repository.StationRepositoryImpl
 import com.twilighty.yuyu.core.data.repository.TeamsRepository
 import com.twilighty.yuyu.core.data.repository.TeamsRepositoryImpl
+import com.twilighty.yuyu.core.data.repository.WalkInRepository
+import com.twilighty.yuyu.core.data.repository.WalkInRepositoryImpl
 import com.twilighty.yuyu.core.data.server.ServerStore
 import com.twilighty.yuyu.core.data.session.SessionStore
 import com.twilighty.yuyu.core.network.auth.ServerUrlProvider
@@ -93,6 +95,7 @@ abstract class DataBindsModule {
     @Binds abstract fun bindsGuestsRepository(impl: GuestsRepositoryImpl): GuestsRepository
     @Binds abstract fun bindsCheckInRepository(impl: CheckInRepositoryImpl): CheckInRepository
     @Binds abstract fun bindsStationRepository(impl: StationRepositoryImpl): StationRepository
+    @Binds abstract fun bindsWalkInRepository(impl: WalkInRepositoryImpl): WalkInRepository
     @Binds abstract fun bindsBroadcastsRepository(impl: BroadcastsRepositoryImpl): BroadcastsRepository
     @Binds abstract fun bindsDayOfRepository(impl: DayOfRepositoryImpl): DayOfRepository
     @Binds abstract fun bindsScheduleRepository(impl: ScheduleRepositoryImpl): ScheduleRepository
