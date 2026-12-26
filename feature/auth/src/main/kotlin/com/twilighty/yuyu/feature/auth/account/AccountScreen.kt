@@ -69,6 +69,8 @@ fun AccountScreen(
     onOpenDesignGallery: () -> Unit,
     onOpenStation: () -> Unit,
     onOpenAbout: () -> Unit,
+    /** The "Following" section, from `:feature:attendee`; emits nothing when the server has no following. */
+    followingEntry: @Composable () -> Unit = {},
     viewModel: AccountViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -131,6 +133,8 @@ fun AccountScreen(
                 onSelect = { viewModel.setAppearance(AppearanceOptions[it]) },
                 modifier = Modifier.section("appearance", 1),
             )
+
+            followingEntry()
 
             SectionHeader("Volunteering", modifier = Modifier.section("volunteeringHeader", 2))
             YuyuCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.section("volunteering", 2)) {

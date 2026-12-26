@@ -8,12 +8,20 @@ import androidx.navigation.toRoute
 import com.twilighty.yuyu.core.common.dispatchers.ApplicationScope
 import com.twilighty.yuyu.core.common.result.AppError
 import com.twilighty.yuyu.core.common.result.AppResult
+import com.twilighty.yuyu.core.data.repository.AgendaRepository
 import com.twilighty.yuyu.core.data.repository.AuthRepository
 import com.twilighty.yuyu.core.data.repository.MeRepository
+import com.twilighty.yuyu.core.data.repository.MyTeamRepository
 import com.twilighty.yuyu.core.data.repository.SessionState
 import com.twilighty.yuyu.core.network.api.YuyuWebApi
+import com.twilighty.yuyu.core.network.model.AgendaDto
+import com.twilighty.yuyu.core.network.model.MyTeamDto
 import com.twilighty.yuyu.core.network.model.RegistrationDto
+import com.twilighty.yuyu.core.network.model.RegistrationMode
 import com.twilighty.yuyu.core.network.model.RsvpStatus
+import com.twilighty.yuyu.feature.attendee.agenda.AgendaItem
+import com.twilighty.yuyu.feature.attendee.agenda.agendaItems
+import com.twilighty.yuyu.feature.attendee.agenda.hasAgenda
 import com.twilighty.yuyu.feature.attendee.navigation.TicketRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -42,7 +50,14 @@ data class TicketUiState(
     val cancelling: Boolean = false,
     val cancelled: Boolean = false,
     val message: String? = null,
+    /** The caller's team on a team event (names only); null for a solo registration or while unknown. */
+    val team: MyTeamDto? = null,
+    /** The personal agenda (fresh or saved on the phone); shown only while it's open. */
+    val agenda: AgendaDto? = null,
 ) {
+    /** "My agenda" on the ticket: the starred sessions, soonest first, while the event offers agendas. */
+    val agendaItems: List<AgendaItem>? get() = agenda?.takeIf { it.open }?.let(::agendaItems)
+
     /** A token without known details is treated as a confirmed ticket (tokens are only issued when confirmed). */
     val isConfirmed: Boolean get() = context == null || context.status == RsvpStatus.CONFIRMED
 
@@ -60,6 +75,8 @@ class TicketViewModel @Inject constructor(
     private val recentTickets: RecentTicketStore,
     private val watcher: TicketLiveWatcher,
     @param:ApplicationScope private val appScope: CoroutineScope,
+    private val teamRepository: MyTeamRepository,
+    private val agendaRepository: AgendaRepository,
 ) : ViewModel() {
     /** The secret ticket token. Never logged. */
     val token: String = savedStateHandle.toRoute<TicketRoute>().token
@@ -90,6 +107,29 @@ class TicketViewModel @Inject constructor(
             )
         }
         if (visible) startWatching()
+        context?.let(::loadExtras)
+    }
+
+    /** The team and personal agenda for this registration: what the phone knows first, then fresh from the server. */
+    private fun loadExtras(context: TicketContext) {
+        val rsvpId = context.rsvpId ?: return
+        viewModelScope.launch {
+            teamRepository.teams.value[rsvpId]?.let { team -> state.update { it.copy(team = team) } }
+            // Ticket contexts from the offline cache don't know the event's registration mode: ask unless it's solo-only.
+            if (context.event?.registrationMode != RegistrationMode.INDIVIDUAL) {
+                teamRepository.refresh(rsvpId).let { result ->
+                    if (result is AppResult.Success) state.update { it.copy(team = result.data) }
+                }
+            }
+        }
+        if (!hasAgenda(context.status)) return
+        viewModelScope.launch {
+            // A saved agenda exists only if this server had agendas for this account: show it even offline.
+            agendaRepository.cachedAgenda(rsvpId)?.let { saved -> state.update { if (it.agenda == null) it.copy(agenda = saved) else it } }
+            if (!agendaRepository.isAvailable()) return@launch
+            val result = agendaRepository.agenda(rsvpId)
+            if (result is AppResult.Success) state.update { it.copy(agenda = result.data) }
+        }
     }
 
     private suspend fun findCached(userName: String?): TicketContext? {

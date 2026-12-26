@@ -1,5 +1,6 @@
 package com.twilighty.yuyu.feature.auth.navigation
 
+import androidx.compose.runtime.Composable
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.twilighty.yuyu.feature.auth.about.AboutScreen
@@ -39,9 +40,10 @@ fun NavGraphBuilder.accountScreen(
     onOpenStation: () -> Unit,
     onOpenAbout: () -> Unit,
     onBack: () -> Unit,
+    followingEntry: @Composable () -> Unit = {},
 ) {
     composable<AccountRoute> {
-        AccountScreen(onOpenDesignGallery = onOpenDesignGallery, onOpenStation = onOpenStation, onOpenAbout = onOpenAbout)
+        AccountScreen(onOpenDesignGallery = onOpenDesignGallery, onOpenStation = onOpenStation, onOpenAbout = onOpenAbout, followingEntry = followingEntry)
     }
     composable<AboutRoute> { AboutScreen(onBack = onBack) }
 }
