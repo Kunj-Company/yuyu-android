@@ -39,9 +39,15 @@ fun NavGraphBuilder.accountScreen(
     onOpenStation: () -> Unit,
     onOpenAbout: () -> Unit,
     onBack: () -> Unit,
+    onOpenNotifications: () -> Unit = {},
 ) {
     composable<AccountRoute> {
-        AccountScreen(onOpenDesignGallery = onOpenDesignGallery, onOpenStation = onOpenStation, onOpenAbout = onOpenAbout)
+        AccountScreen(
+            onOpenDesignGallery = onOpenDesignGallery,
+            onOpenStation = onOpenStation,
+            onOpenAbout = onOpenAbout,
+            onOpenNotifications = onOpenNotifications,
+        )
     }
     composable<AboutRoute> { AboutScreen(onBack = onBack) }
 }

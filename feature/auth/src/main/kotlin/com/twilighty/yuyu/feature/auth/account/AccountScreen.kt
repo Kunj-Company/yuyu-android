@@ -59,6 +59,7 @@ import com.twilighty.yuyu.core.designsystem.motion.staggeredEntrance
 import com.twilighty.yuyu.core.designsystem.theme.YuyuTheme
 import com.twilighty.yuyu.core.designsystem.util.openInBrowser
 import com.twilighty.yuyu.feature.auth.google.clearGoogleCredentialState
+import com.twilighty.yuyu.feature.auth.notifications.NotificationsAccountSection
 import com.twilighty.yuyu.feature.auth.signin.WebPaths
 import kotlinx.coroutines.launch
 
@@ -69,6 +70,7 @@ fun AccountScreen(
     onOpenDesignGallery: () -> Unit,
     onOpenStation: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenNotifications: () -> Unit = {},
     viewModel: AccountViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -131,6 +133,8 @@ fun AccountScreen(
                 onSelect = { viewModel.setAppearance(AppearanceOptions[it]) },
                 modifier = Modifier.section("appearance", 1),
             )
+
+            NotificationsAccountSection(onOpen = onOpenNotifications)
 
             SectionHeader("Volunteering", modifier = Modifier.section("volunteeringHeader", 2))
             YuyuCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.section("volunteering", 2)) {
