@@ -9,7 +9,7 @@ adding walk-ins on servers that support it, and check-in lists, sessions and
 rooms), guests and teams,
 emails, the programme with speakers and live countdowns (saved for offline
 use, for everyone on the organising team), live programme delays and closing
-sign-ups; and push notifications when the server sends them.
+sign-ups, and scoring hackathon projects for judges; and push notifications when the server sends them.
 
 The app talks to the Yuyu mobile API (`/api/mobile/v1`). The contract lives in
 [`docs/MOBILE_API.md`](docs/MOBILE_API.md) and
@@ -174,13 +174,14 @@ phone.
 | `:core:designsystem` | `YuyuTheme`, colour/type/spacing/radius/elevation/motion tokens, event accent maths (`AccentMath`, `EventAccentScope`), brand (`DotMark`, `DotLockup`, `DotFace`, `DotLoader`), components, bundled fonts, debug gallery |
 | `:core:network` | Retrofit APIs (`YuyuMobileApi`, `YuyuWebApi`, `StationApi`), DTOs for the whole contract, error envelope parsing, runtime base URL, bearer + refresh authenticator, SSE ticket client, station cookie-jar clients, Coil image loader, `ServerCapabilities` (which newer routes the server has) |
 | `:core:database` | Room: cached own tickets, offline check-in roster, offline check-in queue (schemas exported to `core/database/schemas`) |
-| `:core:data` | Repositories (Auth, Me, MyTeam, Agenda, Following, PublicEvents, OrganiserEvents, Guests, Teams, CheckIn, CheckInLists, WalkIn, Station, Broadcasts, DayOf, Push), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker, push registration (`PushRegistrar`) |
+| `:core:data` | Repositories (Auth, Me, MyTeam, Agenda, Following, PublicEvents, OrganiserEvents, Guests, Teams, CheckIn, CheckInLists, WalkIn, Station, Broadcasts, DayOf, Judging, Push), the Keystore-encrypted session store, server store, preferences, offline check-in sync worker, push registration (`PushRegistrar`) |
 | `:core:forms` | Registration questions as a Compose form (`DynamicForm`, all ten field types) with the server's validation and "show only if" rules (`FormLogic`), shared by registration, feedback and Add walk-in |
 | `:feature:auth` | Server setup, sign-in (email/password, two-step code, Google), Account, Account → Notifications |
 | `:feature:attendee` | My tickets, discover, event page, registration, live ticket with team, personal agenda, following organisations, feedback |
 | `:feature:organiser` | Organisation events, event hub, guests, guest detail, teams on team events, day-of controls |
 | `:feature:checkin` | Organiser scanner, Add walk-in, check-in lists and room mode, door-station PIN unlock, door station |
 | `:feature:broadcasts` | Compose, preview and history of emails to guests |
+| `:feature:judging` | Hackathon judge workspace: events you judge, projects to score, scoring with autosaved drafts |
 
 Shared Gradle setup lives in `build-logic/` (convention plugins
 `yuyu.android.application`, `yuyu.android.library`, `yuyu.android.compose`,
