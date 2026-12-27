@@ -38,7 +38,7 @@ Release signing reads `YUYU_KEYSTORE_PATH`, `YUYU_KEYSTORE_PASSWORD`,
 `assembleRelease` falls back to the debug key so it still builds locally; never
 ship such a build.
 
-App Links are verified for one web host, `yuyu.idliapps.com` by default. Build
+App Links are verified for one web host, `events.makerfaire.in` by default. Build
 for another host with `-Pyuyu.appLinkHost=events.example.org` (see
 [Setting up a Yuyu server for the app](#setting-up-a-yuyu-server-for-the-app)).
 
@@ -129,7 +129,7 @@ The operator of the Yuyu server sets up the following.
   comma-separated for several; with Play App Signing, use Play's signing key).
   The server then lists it in `/.well-known/assetlinks.json`. The app must
   also be built for that host with `-Pyuyu.appLinkHost=events.example.org`;
-  the default build claims only `yuyu.idliapps.com`. Without either, links
+  the default build claims only `events.makerfaire.in`. Without either, links
   open in the browser, and the app still works through the address typed in.
 
 ## Continuous integration and releases
