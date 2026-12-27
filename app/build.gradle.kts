@@ -9,7 +9,7 @@ plugins {
  * Host verified for https App Links (assetlinks.json on the Yuyu server).
  * Override per build: ./gradlew assembleRelease -Pyuyu.appLinkHost=events.example.org
  */
-val appLinkHost: String = providers.gradleProperty("yuyu.appLinkHost").getOrElse("yuyu.idliapps.com")
+val appLinkHost: String = providers.gradleProperty("yuyu.appLinkHost").getOrElse("events.makerfaire.in")
 
 // CI passes the commit count as versionCode and a computed version name
 // (docs/RELEASING.md), so published builds always increase.

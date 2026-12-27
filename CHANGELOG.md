@@ -5,7 +5,7 @@ screen (Account → About Yuyu), so write entries for the people using the app.
 Versions follow [semantic versioning](https://semver.org); releases are built
 by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-27
 
 ### Added
 - Teams: on a team event, your ticket shows your team, whether you lead it, how full it is and who's in it (the leader marked), with a link to manage the team on the website. Your registrations show the team too.
@@ -30,6 +30,7 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 - Account → Notifications: choose which kinds this phone gets, see your other browsers and phones and remove them, see why notifications can't arrive when they can't, and open Android's battery settings if they arrive late.
 
 ### Changed
+- Links to events.makerfaire.in (tickets, event pages and feedback forms) open in the app.
 - Certificates: when you type your email, a link to your certificate is emailed to your registration's address. When an event gives certificates only to guests who checked in, the app says so.
 - Clearer messages when the server is busy or asks you to wait, including how long.
 - The offline guest list keeps only fingerprints of tickets and passes on the phone, never the codes themselves.
@@ -40,8 +41,6 @@ by GitHub Actions (see [docs/RELEASING.md](docs/RELEASING.md)).
 
 ### Fixed
 - Sending an email to guests again after a failed or interrupted send no longer emails everyone twice.
-
-### Fixed
 - The app remembers each account that has signed in on this phone and, when the server supports it, uses that when you sign in with your password again, so this phone isn't locked out by other people's sign-in attempts on your account.
 - When your session ends without you signing out (a password change, "Sign out everywhere", 180 days after signing in, or a lost connection while it was being renewed), the app signs you out once, says why, and removes that account's saved tickets, reminders and drafts.
 - After too many sign-in attempts or wrong codes, the app shows how long to wait and lets you try again only then.
