@@ -6,22 +6,21 @@ import com.twilighty.yuyu.navigation.DeepLinkParser
 import okhttp3.HttpUrl
 
 /**
- * A tapped push notification: [path] is the payload's `data.url`, a path on
- * the Yuyu server. [origin] is the server the notification arrived for, when
- * the app showed it itself; null when Android showed it while the app was
- * closed (FCM then starts the app with the payload's data as extras).
+ * A tapped notification the app posted: [path] is the message's `url`, a path
+ * on the Yuyu server; [origin] is the server it was fetched from ([PushLinks.origin]).
  */
-data class PushTap(val path: String, val origin: String?)
+data class PushTap(val path: String, val origin: String)
 
 /**
- * Where a tapped notification goes. The payload's `url` is only ever taken as
- * a path on the signed-in server: anything else (another host, a scheme,
- * `//host`, a backslash) is ignored. The path then goes through the same
+ * Where a tapped notification goes. The message's `url` is only ever taken as
+ * a path on the signed-in server, and only when the notification was fetched
+ * from that server: anything else (another host, a scheme, `//host`, a
+ * backslash) is ignored. The path then goes through the same
  * [DeepLinkParser] as App Links: tickets, event pages and feedback forms open
  * in the app, other pages of the site in the browser.
  */
 object PushLinks {
-    /** The action of the content intent of notifications the app shows itself. */
+    /** The action of the content intent of the notifications the app posts. */
     const val ACTION_OPEN = "com.twilighty.yuyu.action.OPEN_NOTIFICATION"
     const val EXTRA_URL = "url"
     const val EXTRA_KIND = "kind"
@@ -34,23 +33,14 @@ object PushLinks {
         return tapFrom(
             action = intent.action,
             url = intent.getStringExtra(EXTRA_URL),
-            kind = intent.getStringExtra(EXTRA_KIND),
             origin = intent.getStringExtra(EXTRA_ORIGIN),
         )
     }
 
-    /**
-     * Our own notifications use [ACTION_OPEN]; the ones Android showed itself
-     * open the launcher activity with `url` and `kind` among the extras.
-     * View intents are links, never notifications.
-     */
-    fun tapFrom(action: String?, url: String?, kind: String?, origin: String?): PushTap? {
-        if (url == null) return null
-        return when (action) {
-            ACTION_OPEN -> PushTap(url, origin)
-            Intent.ACTION_VIEW -> null
-            else -> if (kind != null) PushTap(url, null) else null
-        }
+    /** Only the app's own notifications ([ACTION_OPEN], with the server they came from) are taps. */
+    fun tapFrom(action: String?, url: String?, origin: String?): PushTap? {
+        if (action != ACTION_OPEN || url == null || origin.isNullOrBlank()) return null
+        return PushTap(url, origin)
     }
 
     /** `scheme://host:port`, to tell whether a notification belongs to the current server. */

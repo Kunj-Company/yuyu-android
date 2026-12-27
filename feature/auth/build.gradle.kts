@@ -15,6 +15,7 @@ dependencies {
     implementation(libs.coil.compose)
 
     testImplementation(libs.androidx.datastore.preferences)
+    testImplementation(libs.androidx.work.runtime.ktx)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.compose.ui.test.junit4)

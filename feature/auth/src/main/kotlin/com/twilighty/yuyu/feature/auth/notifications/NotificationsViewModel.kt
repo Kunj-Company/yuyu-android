@@ -7,7 +7,6 @@ import com.twilighty.yuyu.core.common.result.displayMessage
 import com.twilighty.yuyu.core.data.push.PushPreferences
 import com.twilighty.yuyu.core.data.push.PushRegistrar
 import com.twilighty.yuyu.core.data.push.PushRegistrationResult
-import com.twilighty.yuyu.core.data.push.PushTokenSource
 import com.twilighty.yuyu.core.data.repository.PushRepository
 import com.twilighty.yuyu.core.network.capability.FeatureSupport
 import com.twilighty.yuyu.core.network.model.PushCategoryDto
@@ -24,14 +23,12 @@ import kotlinx.coroutines.launch
 sealed interface NotificationsContent {
     data object Loading : NotificationsContent
 
-    /** The server is older than contract 1.10.0. */
+    /** The server can't send the app notifications to pull (older than the pull contract). */
     data object ServerUnsupported : NotificationsContent
 
     data class Error(val message: String) : NotificationsContent
 
     data class Ready(
-        /** This build has Firebase settings. */
-        val buildSupported: Boolean,
         /** The server's Android channel is on (`available.android`). */
         val channelOn: Boolean,
         val categories: List<PushCategoryDto>,
@@ -41,7 +38,7 @@ sealed interface NotificationsContent {
         val otherDevices: List<PushDeviceDto>,
     ) : NotificationsContent {
         /** Registering is possible but this phone isn't registered (yet). */
-        val canRegister: Boolean get() = buildSupported && channelOn && thisPhone == null
+        val canRegister: Boolean get() = channelOn && thisPhone == null
     }
 }
 
@@ -60,14 +57,13 @@ data class NotificationsUiState(
 /**
  * Account → Notifications: this phone's categories (`PATCH mutedCategories`),
  * the account's other devices with Remove, and why notifications can't arrive
- * when they can't (this build, the server, its channel; Android's permission
- * is checked by the screen).
+ * when they can't (the server, its channel; Android's permission is checked
+ * by the screen).
  */
 @HiltViewModel
 class NotificationsViewModel @Inject constructor(
     private val repository: PushRepository,
     private val registrar: PushRegistrar,
-    private val tokens: PushTokenSource,
     private val preferences: PushPreferences,
 ) : ViewModel() {
     private val state = MutableStateFlow(NotificationsUiState())
@@ -118,7 +114,6 @@ class NotificationsViewModel @Inject constructor(
     }
 
     private fun ready(dto: PushDevicesDto) = NotificationsContent.Ready(
-        buildSupported = tokens.isAvailable,
         channelOn = dto.available.android,
         categories = dto.categories,
         thisPhone = dto.devices.firstOrNull { it.thisApp },
@@ -131,7 +126,7 @@ class NotificationsViewModel @Inject constructor(
         triedRegistering = true
         state.update { it.copy(registering = true) }
         viewModelScope.launch {
-            val result = registrar.register()
+            val result = registrar.register(force = true)
             val devices = repository.devices()
             state.update { current ->
                 val content = (devices as? AppResult.Success)?.data?.let(::ready) ?: current.content

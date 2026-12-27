@@ -11,7 +11,7 @@ class PushLinksTest {
     private val server = "https://events.example.org/".toHttpUrl()
     private val origin = PushLinks.origin(server)
 
-    private fun link(path: String, from: String? = origin) = PushLinks.toDeepLink(PushTap(path, from), server)
+    private fun link(path: String, from: String = origin) = PushLinks.toDeepLink(PushTap(path, from), server)
 
     @Test
     fun eventTicketAndFeedbackPagesOpenInTheApp() {
@@ -59,11 +59,6 @@ class PushLinksTest {
     }
 
     @Test
-    fun notificationsAndroidShowedItselfUseTheSignedInServer() {
-        assertEquals(DeepLink.Event("civic-tech", "meetup"), link("/civic-tech/meetup", from = null))
-    }
-
-    @Test
     fun dotSegmentsCannotLeaveTheServer() {
         val url = PushLinks.resolve("/../../civic-tech/meetup", server)
         assertEquals("events.example.org", url?.host)
@@ -73,19 +68,29 @@ class PushLinksTest {
     fun aServerUnderASubPathKeepsItsPrefix() {
         val sub = "https://example.org/yuyu/".toHttpUrl()
         assertEquals("https://example.org/yuyu/civic-tech/meetup", PushLinks.resolve("/civic-tech/meetup", sub).toString())
-        assertEquals(DeepLink.Event("civic-tech", "meetup"), PushLinks.toDeepLink(PushTap("/civic-tech/meetup", null), sub))
+        assertEquals(DeepLink.Event("civic-tech", "meetup"), PushLinks.toDeepLink(PushTap("/civic-tech/meetup", PushLinks.origin(sub)), sub))
     }
 
     @Test
-    fun tapsComeFromOurNotificationsOrFromThoseAndroidShowed() {
-        assertEquals(PushTap("/a/b", origin), PushLinks.tapFrom(PushLinks.ACTION_OPEN, "/a/b", null, origin))
-        // Shown by Android while the app was closed: the launcher intent carries the data as extras.
-        assertEquals(PushTap("/a/b", null), PushLinks.tapFrom("android.intent.action.MAIN", "/a/b", "event-message", null))
-        assertEquals(PushTap("/a/b", null), PushLinks.tapFrom(null, "/a/b", "event-message", null))
-        // A plain launch, or a link: not a notification.
-        assertNull(PushLinks.tapFrom("android.intent.action.MAIN", null, null, null))
-        assertNull(PushLinks.tapFrom("android.intent.action.MAIN", "/a/b", null, null))
-        assertNull(PushLinks.tapFrom("android.intent.action.VIEW", "/a/b", "event-message", null))
+    fun onlyTheAppsOwnNotificationsAreTaps() {
+        assertEquals(PushTap("/a/b", origin), PushLinks.tapFrom(PushLinks.ACTION_OPEN, "/a/b", origin))
+        // Without the server it came from, or with no path: nothing to open.
+        assertNull(PushLinks.tapFrom(PushLinks.ACTION_OPEN, "/a/b", null))
+        assertNull(PushLinks.tapFrom(PushLinks.ACTION_OPEN, null, origin))
+        // A launch or a link carrying notification-like extras (any app can send one): not a tap.
+        assertNull(PushLinks.tapFrom("android.intent.action.MAIN", "/a/b", origin))
+        assertNull(PushLinks.tapFrom(null, "/a/b", origin))
+        assertNull(PushLinks.tapFrom("android.intent.action.VIEW", "/a/b", origin))
+    }
+
+    @Test
+    fun theServersCategoryPicksTheChannel() {
+        assertEquals("essential", PushChannels.channelFor(category = "essential", kind = "something-new"))
+        assertEquals("organiser", PushChannels.channelFor(category = "organiser", kind = null))
+        // An unknown or missing category falls back to the kind, then to Other.
+        assertEquals("event_messages", PushChannels.channelFor(category = "brand-new", kind = "event-message"))
+        assertEquals("event_messages", PushChannels.channelFor(category = "", kind = "event-message"))
+        assertEquals(PushChannels.OTHER, PushChannels.channelFor(category = "brand-new", kind = "something-new"))
     }
 
     @Test

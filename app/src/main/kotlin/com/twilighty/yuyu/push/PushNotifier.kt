@@ -14,9 +14,11 @@ import androidx.core.content.ContextCompat
 import com.twilighty.yuyu.MainActivity
 import com.twilighty.yuyu.R
 import com.twilighty.yuyu.core.common.dispatchers.ApplicationScope
+import com.twilighty.yuyu.core.data.push.PulledNotificationPresenter
 import com.twilighty.yuyu.core.data.repository.PushRepository
 import com.twilighty.yuyu.core.data.session.LocalDataCleaner
 import com.twilighty.yuyu.core.network.model.PushCategory
+import com.twilighty.yuyu.core.network.model.PushMessageDto
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -27,37 +29,39 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 
-/** One incoming push notification, as the server sent it. */
+/** One notification to post, from a message pulled from the server. */
 data class IncomingPush(
     val title: String,
     val body: String?,
-    /** `data.url`: a path on [origin]'s server. */
+    /** The message's `url`: a path on [origin]'s server. */
     val path: String?,
     val kind: String?,
-    /** `data.tag`: a repeat with the same tag replaces the earlier notification. */
+    /** The message's category ([PushCategory]): its channel. */
+    val category: String? = null,
+    /** A repeat with the same tag replaces the earlier notification. */
     val tag: String?,
-    /** The signed-in server the notification arrived for ([PushLinks.origin]). */
+    /** The signed-in server the message was fetched from ([PushLinks.origin]). */
     val origin: String,
 )
 
 /**
- * Shows push notifications that arrive while the app is open (Android shows
- * the others itself, with the same tag, so a repeat replaces either) and keeps
- * the channels named in the server's words.
+ * Posts the notifications pulled from the server ([PulledNotificationPresenter])
+ * and keeps the channels named in the server's words.
  */
 @Singleton
 class PushNotifier @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val repository: PushRepository,
     @param:ApplicationScope private val scope: CoroutineScope,
-) {
+) : PulledNotificationPresenter {
     @Volatile
     private var started = false
 
-    /** Call once at app start, after [FirebasePush.initialize]. */
+    /** Call once at app start. */
     fun start() {
-        if (started || !FirebasePush.isInitialized) return
+        if (started) return
         started = true
         PushChannels.ensure(context)
         scope.launch {
@@ -74,9 +78,22 @@ class PushNotifier @Inject constructor(
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    fun show(push: IncomingPush) {
-        if (!canNotify()) return
-        val channel = PushChannels.channelFor(push.kind)
+    override fun show(message: PushMessageDto, server: HttpUrl): Boolean = show(
+        IncomingPush(
+            title = message.title,
+            body = message.body,
+            path = message.url,
+            kind = message.kind,
+            category = message.category,
+            tag = message.tag,
+            origin = PushLinks.origin(server),
+        ),
+    )
+
+    /** Posts [push]; false when Android won't show it (notifications off for the app). */
+    fun show(push: IncomingPush): Boolean {
+        if (!canNotify()) return false
+        val channel = PushChannels.channelFor(push.category, push.kind)
         PushChannels.ensure(context, repository.categories.value.ifEmpty { PushChannels.DEFAULT_CATEGORIES })
         val tag = push.tag?.takeIf { it.isNotBlank() }?.take(MAX_TAG) ?: "yuyu-${SystemClock.uptimeMillis()}"
         val builder = NotificationCompat.Builder(context, channel)
@@ -90,11 +107,13 @@ class PushNotifier @Inject constructor(
         if (!push.body.isNullOrBlank()) {
             builder.setContentText(push.body).setStyle(NotificationCompat.BigTextStyle().bigText(push.body))
         }
-        try {
-            // Id 0 with the tag, as FCM uses for the notifications Android shows itself.
+        return try {
+            // The tag identifies the notification (id 0): a repeat with the same tag replaces it.
             NotificationManagerCompat.from(context).notify(tag, NOTIFICATION_ID, builder.build())
+            true
         } catch (e: SecurityException) {
-            // Permission revoked between the check and the post: nothing to do.
+            // Permission revoked between the check and the post.
+            false
         }
     }
 
@@ -115,7 +134,7 @@ class PushNotifier @Inject constructor(
         )
     }
 
-    /** Removes the push notifications on show (sign-out): they belong to the account that signed out. */
+    /** Removes the notifications on show (sign-out): they belong to the account that signed out. */
     fun cancelAll() {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val pushChannels = PushChannels.DEFAULT_CATEGORIES.map { it.key }.toSet() + PushChannels.OTHER

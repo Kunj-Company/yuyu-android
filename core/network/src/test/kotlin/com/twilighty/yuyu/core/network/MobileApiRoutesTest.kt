@@ -1,6 +1,7 @@
 package com.twilighty.yuyu.core.network
 
 import com.twilighty.yuyu.core.network.api.YuyuMobileApi
+import com.twilighty.yuyu.core.network.model.AckPushMessagesRequest
 import com.twilighty.yuyu.core.network.model.AddWalkInRequest
 import com.twilighty.yuyu.core.network.model.CheckInRequest
 import com.twilighty.yuyu.core.network.model.JudgeScoreDto
@@ -62,13 +63,19 @@ class MobileApiRoutesTest {
         expect("PUT", "me/following/makers", "{}") { api.follow("makers") }
         expect("DELETE", "me/following/makers") { api.unfollow("makers") }
         expect("GET", "me/push-devices") { api.pushDevices() }
-        expect("POST", "me/push-devices", """{"token":"t","platform":"android"}""") {
-            api.registerPushDevice(RegisterPushDeviceRequest(token = "t"))
+        // Pull devices (provisional 1.11.0) register without a token.
+        expect("POST", "me/push-devices", """{"platform":"android","deviceName":"Pixel 8"}""") {
+            api.registerPushDevice(RegisterPushDeviceRequest(deviceName = "Pixel 8"))
         }
+        expect("POST", "me/push-devices", """{"platform":"android"}""") { api.registerPushDevice(RegisterPushDeviceRequest()) }
         expect("PATCH", "me/push-devices/d1", """{"mutedCategories":["organiser"]}""") {
             api.updatePushDevice("d1", UpdatePushCategoriesRequest(listOf("organiser")))
         }
         expect("DELETE", "me/push-devices/d1") { api.deletePushDevice("d1") }
+        expect("GET", "me/push-devices/d1/messages") { api.pushMessages("d1") }
+        expect("POST", "me/push-devices/d1/messages/ack", """{"ids":["m1","m2"]}""") {
+            api.ackPushMessages("d1", AckPushMessagesRequest(listOf("m1", "m2")))
+        }
     }
 
     @Test

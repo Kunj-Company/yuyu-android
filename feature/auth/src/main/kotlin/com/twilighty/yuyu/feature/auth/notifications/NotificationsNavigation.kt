@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-/** Account → Notifications (contract 1.10.0, push devices). */
+/** Account → Notifications (push devices, contract 1.10.0; pulled notifications, provisional 1.11.0). */
 @Serializable
 data object NotificationsRoute
 
@@ -41,7 +41,7 @@ fun NavGraphBuilder.notificationsScreen(onBack: () -> Unit) {
     composable<NotificationsRoute> { NotificationsScreen(onBack = onBack) }
 }
 
-/** Shows the Account entry only on servers with push devices; asks again while the answer isn't known. */
+/** Shows the Account entry only on servers that send the app notifications; asks again while the answer isn't known. */
 @HiltViewModel
 class NotificationsEntryViewModel @Inject constructor(
     private val repository: PushRepository,
@@ -55,7 +55,7 @@ class NotificationsEntryViewModel @Inject constructor(
     }
 }
 
-/** The Notifications section of the Account tab; emits nothing on servers without push devices. */
+/** The Notifications section of the Account tab; emits nothing on servers that don't send the app notifications. */
 @Composable
 fun NotificationsAccountSection(
     onOpen: () -> Unit,

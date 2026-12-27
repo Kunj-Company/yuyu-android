@@ -362,12 +362,10 @@ class FixtureContractTest {
     }
 
     @Test
-    fun pushTokenIsNeverPrinted() {
-        val request = RegisterPushDeviceRequest(token = "fcm-secret-token", deviceName = "Pixel 8")
-        assertFalse(request.toString().contains("fcm-secret-token"))
+    fun aPullDeviceRegistersWithoutAToken() {
         assertEquals(
-            """{"token":"fcm-secret-token","platform":"android","deviceName":"Pixel 8"}""",
-            NetworkJson.encodeToString(RegisterPushDeviceRequest.serializer(), request),
+            """{"platform":"android","deviceName":"Pixel 8"}""",
+            NetworkJson.encodeToString(RegisterPushDeviceRequest.serializer(), RegisterPushDeviceRequest(deviceName = "Pixel 8")),
         )
     }
 

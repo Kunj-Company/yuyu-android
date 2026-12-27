@@ -7,14 +7,12 @@ import com.twilighty.yuyu.core.network.model.PushCategory
 import com.twilighty.yuyu.core.network.model.PushCategoryDto
 
 /**
- * One notification channel per push category, so people can also tune each
- * kind in Android's settings. Channel ids are the category keys themselves,
- * so a server that names the channel in its FCM message
- * (`android.notification.channel_id`) files notifications shown while the app
- * is closed correctly; until then Android shows those in [OTHER].
+ * One notification channel per notification category, so people can also
+ * tune each kind in Android's settings. Channel ids are the category keys
+ * themselves; a category this version doesn't know goes to [OTHER].
  */
 object PushChannels {
-    /** Notifications whose kind this version doesn't know, and every one Android shows itself. */
+    /** Notifications whose category and kind this version doesn't know. */
     const val OTHER = "other"
 
     /**
@@ -60,6 +58,9 @@ object PushChannels {
 
     /** The channel to post a notification of [kind] in. */
     fun channelFor(kind: String?): String = categoryFor(kind) ?: OTHER
+
+    /** The channel for a message: the server's [category] when this version knows it, else by [kind]. */
+    fun channelFor(category: String?, kind: String?): String = category?.takeIf { it in KNOWN } ?: channelFor(kind)
 
     /** `essential` interrupts (heads-up); the rest arrive quietly in the shade with a sound. */
     fun importanceFor(channelId: String): Int =

@@ -9,7 +9,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.twilighty.yuyu.core.data.push.PushRegistrar
 import com.twilighty.yuyu.core.data.sync.OfflineCheckInGuard
-import com.twilighty.yuyu.push.FirebasePush
+import com.twilighty.yuyu.push.ForegroundPushPolling
 import com.twilighty.yuyu.push.PushNotifier
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -29,12 +29,16 @@ class YuyuApplication : Application(), Configuration.Provider, SingletonImageLoa
     @Inject
     lateinit var offlineCheckInGuard: OfflineCheckInGuard
 
-    /** Keeps this phone registered for push notifications with the signed-in account. */
+    /** Keeps this phone registered for notifications with the signed-in account. */
     @Inject
     lateinit var pushRegistrar: PushRegistrar
 
     @Inject
     lateinit var pushNotifier: PushNotifier
+
+    /** Fetches notifications about every minute while the app is open. */
+    @Inject
+    lateinit var foregroundPushPolling: ForegroundPushPolling
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -50,11 +54,10 @@ class YuyuApplication : Application(), Configuration.Provider, SingletonImageLoa
                 StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedSqlLiteObjects().penaltyLog().build(),
             )
         }
-        // Before Hilt builds anything that may use Firebase; does nothing in builds without its settings.
-        FirebasePush.initialize(this)
         super.onCreate()
         offlineCheckInGuard.start()
         pushNotifier.start()
         pushRegistrar.start()
+        foregroundPushPolling.start()
     }
 }
